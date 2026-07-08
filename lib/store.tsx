@@ -1,0 +1,160 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from "react";
+import { DEFAULT_SEED, generateBook } from "./generate";
+import { scoreBook, summarize, type BookSummary } from "./score";
+import {
+  DEFAULT_THRESHOLDS,
+  DEFAULT_WEIGHTS,
+  type Account,
+  type ScoredAccount,
+  type Thresholds,
+  type Weights,
+} from "./types";
+
+type Source = { kind: "seed"; seed: number } | { kind: "csv"; label: string };
+
+interface LensState {
+  accounts: Account[];
+  scored: ScoredAccount[];
+  summary: BookSummary;
+  weights: Weights;
+  thresholds: Thresholds;
+  source: Source;
+
+  setWeights: (w: Weights) => void;
+  setThresholds: (t: Thresholds) => void;
+  regenerate: () => void;
+  loadCsv: (accounts: Account[], label: string) => void;
+  resetDefaults: () => void;
+  clearStored: () => void;
+}
+
+const Ctx = createContext<LensState | null>(null);
+
+const STORAGE_KEY = "churnlens.v1";
+
+interface Persisted {
+  weights: Weights;
+  thresholds: Thresholds;
+  source: Source;
+  csvAccounts?: Account[];
+}
+
+export function LensProvider({ children }: { children: ReactNode }) {
+  // Deterministic default book: identical on server and client, so the demo
+  // renders instantly with data and without hydration mismatch.
+  const [accounts, setAccounts] = useState<Account[]>(() => generateBook(DEFAULT_SEED));
+  const [weights, setWeightsState] = useState<Weights>(DEFAULT_WEIGHTS);
+  const [thresholds, setThresholdsState] = useState<Thresholds>(DEFAULT_THRESHOLDS);
+  const [source, setSource] = useState<Source>({ kind: "seed", seed: DEFAULT_SEED });
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const saved = JSON.parse(raw) as Persisted;
+        if (saved.weights) setWeightsState({ ...DEFAULT_WEIGHTS, ...saved.weights });
+        if (saved.thresholds) setThresholdsState({ ...DEFAULT_THRESHOLDS, ...saved.thresholds });
+        if (saved.source?.kind === "csv" && saved.csvAccounts?.length) {
+          setAccounts(saved.csvAccounts);
+          setSource(saved.source);
+        } else if (saved.source?.kind === "seed") {
+          setAccounts(generateBook(saved.source.seed));
+          setSource(saved.source);
+        }
+      }
+    } catch {
+      // corrupt storage: fall through to defaults
+    }
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      const persisted: Persisted = {
+        weights,
+        thresholds,
+        source,
+        csvAccounts: source.kind === "csv" ? accounts : undefined,
+      };
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
+    } catch {
+      // storage unavailable or full: everything still works in-memory
+    }
+  }, [hydrated, weights, thresholds, source, accounts]);
+
+  const scored = useMemo(
+    () => scoreBook(accounts, weights, thresholds),
+    [accounts, weights, thresholds]
+  );
+  const summary = useMemo(() => summarize(scored, thresholds), [scored, thresholds]);
+
+  const setWeights = useCallback((w: Weights) => setWeightsState(w), []);
+  const setThresholds = useCallback((t: Thresholds) => setThresholdsState(t), []);
+
+  const regenerate = useCallback(() => {
+    const seed = Math.floor(Math.random() * 2 ** 31);
+    setAccounts(generateBook(seed));
+    setSource({ kind: "seed", seed });
+  }, []);
+
+  const loadCsv = useCallback((incoming: Account[], label: string) => {
+    setAccounts(incoming);
+    setSource({ kind: "csv", label });
+  }, []);
+
+  const resetDefaults = useCallback(() => {
+    setWeightsState(DEFAULT_WEIGHTS);
+    setThresholdsState(DEFAULT_THRESHOLDS);
+  }, []);
+
+  const clearStored = useCallback(() => {
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // nothing to clear
+    }
+    setAccounts(generateBook(DEFAULT_SEED));
+    setSource({ kind: "seed", seed: DEFAULT_SEED });
+    setWeightsState(DEFAULT_WEIGHTS);
+    setThresholdsState(DEFAULT_THRESHOLDS);
+  }, []);
+
+  return (
+    <Ctx.Provider
+      value={{
+        accounts,
+        scored,
+        summary,
+        weights,
+        thresholds,
+        source,
+        setWeights,
+        setThresholds,
+        regenerate,
+        loadCsv,
+        resetDefaults,
+        clearStored,
+      }}
+    >
+      {children}
+    </Ctx.Provider>
+  );
+}
+
+export function useLens(): LensState {
+  const ctx = useContext(Ctx);
+  if (!ctx) throw new Error("useLens must be used inside LensProvider");
+  return ctx;
+}
