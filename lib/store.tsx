@@ -11,6 +11,8 @@ import {
 } from "react";
 import { DEFAULT_SEED, generateBook } from "./generate";
 import { scoreBook, summarize, type BookSummary } from "./score";
+import { runRules, type Insight } from "./insights/engine";
+import { BOOK_RULES } from "./insights/rules";
 import {
   DEFAULT_THRESHOLDS,
   DEFAULT_WEIGHTS,
@@ -26,6 +28,8 @@ interface LensState {
   accounts: Account[];
   scored: ScoredAccount[];
   summary: BookSummary;
+  /** Rule-engine findings over the current book. Recomputed, never stored. */
+  insights: Insight[];
   weights: Weights;
   thresholds: Thresholds;
   source: Source;
@@ -100,6 +104,11 @@ export function LensProvider({ children }: { children: ReactNode }) {
   );
   const summary = useMemo(() => summarize(scored, thresholds), [scored, thresholds]);
 
+  const insights = useMemo(
+    () => runRules(BOOK_RULES, { scored, summary, weights, thresholds }),
+    [scored, summary, weights, thresholds],
+  );
+
   const setWeights = useCallback((w: Weights) => setWeightsState(w), []);
   const setThresholds = useCallback((t: Thresholds) => setThresholdsState(t), []);
 
@@ -137,6 +146,7 @@ export function LensProvider({ children }: { children: ReactNode }) {
         accounts,
         scored,
         summary,
+        insights,
         weights,
         thresholds,
         source,

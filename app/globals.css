@@ -1,87 +1,29 @@
 @import "tailwindcss";
+@import "./tokens.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+/* ----------------------------------------------------------------------------
+   ChurnLens accent: VIOLET.
+   Deliberately not green. Healthy/Watch/At Risk already own the status greens,
+   ambers and reds, and an accent in the same family would let a brand color
+   impersonate a risk state. Violet collides with none of the status hues.
+   --------------------------------------------------------------------------- */
 :root {
-  color-scheme: light;
-  --surface: #f4f5f7;
-  --panel: #ffffff;
-  --edge: #e3e6ec;
-  --edge-strong: #c8cfda;
-  --ink: #171c26;
-  --ink-dim: #525b6b;
-  --ink-faint: #808a9a;
-  --accent: #047857;
-  --healthy: #047857;
-  --watch: #b45309;
-  --risk: #be123c;
+  --accent: #5b3cd4;        /* 6.90:1 on white */
+  --accent-ink: #5b3cd4;
+  --accent-wash: #f1eefc;
+  --accent-ring: rgba(106, 76, 226, 0.35);
 }
 
 .dark {
-  color-scheme: dark;
-  --surface: #0b0d12;
-  --panel: #10131a;
-  --edge: #1e2430;
-  --edge-strong: #2a3242;
-  --ink: #e6e9ef;
-  --ink-dim: #8b93a5;
-  --ink-faint: #5c6474;
-  --accent: #34d399;
-  --healthy: #34d399;
-  --watch: #fbbf24;
-  --risk: #fb7185;
-}
-
-@theme inline {
-  --color-surface: var(--surface);
-  --color-panel: var(--panel);
-  --color-edge: var(--edge);
-  --color-edge-strong: var(--edge-strong);
-  --color-ink: var(--ink);
-  --color-ink-dim: var(--ink-dim);
-  --color-ink-faint: var(--ink-faint);
-  --color-accent: var(--accent);
-  --color-healthy: var(--healthy);
-  --color-watch: var(--watch);
-  --color-risk: var(--risk);
+  --accent: #9887ef;
+  --accent-ink: #a897f2;    /* 7.22:1 on #14161b */
+  --accent-wash: #1e1a33;
+  --accent-ring: rgba(152, 135, 239, 0.4);
 }
 
 @theme {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", monospace;
-}
-
-body {
-  background: var(--color-surface);
-  color: var(--color-ink);
-  font-feature-settings: "tnum" 1;
-}
-
-::selection {
-  background: #34d39933;
-}
-
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--edge-strong) transparent;
-}
-
-input[type="range"] {
-  appearance: none;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--edge-strong);
-  outline: none;
-}
-input[type="range"]::-webkit-slider-thumb {
-  appearance: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: var(--ink);
-  border: 2px solid var(--surface);
-  cursor: ew-resize;
-}
-input[type="range"]:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 3px #34d39955;
 }

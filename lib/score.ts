@@ -173,8 +173,24 @@ export interface BookSummary {
   counts: Record<Bucket, number>;
   /** 12 weekly points of MRR sitting under the risk threshold, oldest first */
   trend: { week: string; atRiskMrr: number }[];
-  /** score histogram in 10-point bins for the distribution chart */
-  histogram: { bin: string; from: number; Healthy: number; Watch: number; "At Risk": number }[];
+  /**
+   * Score histogram in 10-point bins.
+   *
+   * `total` is what the chart draws. The per-bucket counts are kept for the
+   * table view only: coloring the bars by bucket would encode the x-axis a
+   * second time, since the bucket is derived from the score the axis already
+   * shows - and it would do it with the one hue pair (green/red) that is
+   * indistinguishable under red/green color blindness. The chart marks the
+   * thresholds instead, which are adjustable and therefore worth seeing.
+   */
+  histogram: {
+    bin: string;
+    from: number;
+    total: number;
+    Healthy: number;
+    Watch: number;
+    "At Risk": number;
+  }[];
 }
 
 export function summarize(
@@ -211,6 +227,7 @@ export function summarize(
     histogram.push({
       bin: `${from}`,
       from,
+      total: inBin.length,
       Healthy: inBin.filter((a) => a.bucket === "Healthy").length,
       Watch: inBin.filter((a) => a.bucket === "Watch").length,
       "At Risk": inBin.filter((a) => a.bucket === "At Risk").length,
