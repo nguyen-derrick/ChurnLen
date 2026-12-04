@@ -1,39 +1,39 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Moon, Sun } from "@phosphor-icons/react";
+import { Button } from "@/components/ds";
+import { IconMoon, IconSun } from "@/components/ds/icons";
 
 export function ThemeToggle() {
-  const [dark, setDark] = useState<boolean | null>(null);
+  const [dark, setDark] = useState(false);
+  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setDark(document.documentElement.classList.contains("dark"));
+    setMounted(true);
   }, []);
 
-  const toggle = () => {
-    const next = !document.documentElement.classList.contains("dark");
+  function toggle() {
+    const next = !dark;
+    setDark(next);
     document.documentElement.classList.toggle("dark", next);
     try {
       localStorage.setItem("theme", next ? "dark" : "light");
     } catch {
-      // private mode: toggle still works for this visit
+      /* storage unavailable: the toggle still works for this session */
     }
-    setDark(next);
-  };
+  }
 
   return (
-    <button
+    <Button
+      variant="ghost"
+      size="sm"
       onClick={toggle}
-      aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}
-      className="flex h-8 w-8 items-center justify-center rounded-md border border-edge text-ink-dim transition-colors hover:border-edge-strong hover:text-ink active:scale-[0.96]"
+      aria-label={`Switch to ${dark ? "light" : "dark"} mode`}
+      title={`Switch to ${dark ? "light" : "dark"} mode`}
     >
-      {dark === null ? (
-        <span className="block h-4 w-4" />
-      ) : dark ? (
-        <Sun size={16} weight="bold" />
-      ) : (
-        <Moon size={16} weight="bold" />
-      )}
-    </button>
+      {/* Stable icon until mounted, so SSR and client markup agree. */}
+      {mounted && dark ? <IconMoon size={15} /> : <IconSun size={15} />}
+    </Button>
   );
 }
