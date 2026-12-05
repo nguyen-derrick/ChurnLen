@@ -4,26 +4,85 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /* ----------------------------------------------------------------------------
-   ChurnLens accent: VIOLET.
+   ChurnLens brand hue: VIOLET.
    Deliberately not green. Healthy/Watch/At Risk already own the status greens,
-   ambers and reds, and an accent in the same family would let a brand color
+   ambers and reds, and a brand hue in the same family would let it
    impersonate a risk state. Violet collides with none of the status hues.
    --------------------------------------------------------------------------- */
 :root {
-  --accent: #5b3cd4;        /* 6.90:1 on white */
-  --accent-ink: #5b3cd4;
-  --accent-wash: #f1eefc;
-  --accent-ring: rgba(106, 76, 226, 0.35);
+  --brand: #5b3cd4;        /* 6.90:1 on white */
+  --brand-ink: #5b3cd4;
+  --brand-wash: #f1eefc;
+  --brand-ring: rgba(106, 76, 226, 0.35);
 }
 
 .dark {
-  --accent: #9887ef;
-  --accent-ink: #a897f2;    /* 7.22:1 on #14161b */
-  --accent-wash: #1e1a33;
-  --accent-ring: rgba(152, 135, 239, 0.4);
+  --brand: #9887ef;
+  --brand-ink: #a897f2;    /* 7.22:1 on #14161b */
+  --brand-wash: #1e1a33;
+  --brand-ring: rgba(152, 135, 239, 0.4);
 }
 
 @theme {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", monospace;
+}
+
+/* ----------------------------------------------------------------------------
+   shadcn/ui compatibility layer.
+
+   This project is connected to v0, and v0 writes shadcn components. Those
+   components are hardcoded to Tailwind classes built on the names below
+   (bg-background, text-muted-foreground, border-border, ...). Without them a
+   generated component renders unstyled or transparent.
+
+   Rather than ship a second palette, every name here is an alias onto a token
+   this design system already defines. A component v0 drops in therefore comes
+   out in the app's own colours, in both themes, with nothing to reconcile by
+   hand. This is the whole reason `--accent` was renamed to `--brand`: shadcn
+   claims the name `--accent` for a muted hover surface, not a brand colour.
+   --------------------------------------------------------------------------- */
+:root {
+  --background: var(--plane);
+  --foreground: var(--ink-1);
+  --card: var(--surface-1);
+  --card-foreground: var(--ink-1);
+  --popover: var(--surface-1);
+  --popover-foreground: var(--ink-1);
+  --primary: var(--brand);
+  --primary-foreground: #ffffff;
+  --secondary: var(--surface-2);
+  --secondary-foreground: var(--ink-1);
+  --muted: var(--surface-2);
+  --muted-foreground: var(--ink-2);
+  --accent: var(--surface-2);          /* shadcn's accent is a hover surface */
+  --accent-foreground: var(--ink-1);
+  --destructive: var(--critical);
+  --destructive-foreground: #ffffff;
+  --border: var(--line);
+  --input: var(--line-strong);
+  --ring: var(--brand);
+  --radius: var(--r-md);
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
 }
