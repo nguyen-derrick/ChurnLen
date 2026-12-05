@@ -63,7 +63,7 @@ export default function RootLayout({
                   href="https://github.com/nguyen-derrick/ChurnLen"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-accent-ink hover:underline"
+                  className="text-brand-ink hover:underline"
                 >
                   Source
                 </a>
@@ -71,7 +71,7 @@ export default function RootLayout({
                   href="https://www.linkedin.com/in/nguyen-derrick/"
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-accent-ink hover:underline"
+                  className="text-brand-ink hover:underline"
                 >
                   LinkedIn
                 </a>

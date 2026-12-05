@@ -22,7 +22,7 @@ export function Header() {
         <div className="flex min-w-0 items-center gap-3">
           <Link href="/" className="flex items-baseline gap-1.5">
             <span className="text-md font-semibold tracking-[-0.02em] text-ink-1">
-              Churn<span className="text-accent-ink">Lens</span>
+              Churn<span className="text-brand-ink">Lens</span>
             </span>
           </Link>
           <Tag>

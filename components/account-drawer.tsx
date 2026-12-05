@@ -201,8 +201,8 @@ export function AccountDrawer({
                 <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
                 <Radar
                   dataKey="value"
-                  stroke="var(--accent)"
-                  fill="var(--accent)"
+                  stroke="var(--brand)"
+                  fill="var(--brand)"
                   fillOpacity={0.22}
                   isAnimationActive={false}
                   className="viz-mark"
@@ -263,8 +263,8 @@ export function AccountDrawer({
         </Panel>
 
         {/* Playbook ------------------------------------------------------- */}
-        <section className="mt-5 rounded-lg border-l-2 border-accent bg-accent-wash p-4">
-          <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-accent-ink">
+        <section className="mt-5 rounded-lg border-l-2 border-brand bg-brand-wash p-4">
+          <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-brand-ink">
             Suggested play
           </h3>
           <p className="mt-1.5 text-sm leading-normal text-ink-1">{playbook(a)}</p>

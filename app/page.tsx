@@ -104,7 +104,7 @@ export default function OverviewPage() {
                 {(atRiskShare * 100).toFixed(1)}% of {formatMrr(summary.totalMrr)}{" "}
                 across {scored.length} accounts, scoring below {thresholds.risk}.
                 Every score here is reproducible from the weights in{" "}
-                <Link href="/settings" className="text-accent-ink hover:underline">
+                <Link href="/settings" className="text-brand-ink hover:underline">
                   Settings
                 </Link>
                 .
@@ -301,7 +301,7 @@ export default function OverviewPage() {
           actions={
             <Link
               href="/accounts?bucket=At+Risk"
-              className="text-xs font-medium text-accent-ink hover:underline"
+              className="text-xs font-medium text-brand-ink hover:underline"
             >
               Full at-risk list →
             </Link>
