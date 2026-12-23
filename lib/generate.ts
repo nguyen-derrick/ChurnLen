@@ -2,7 +2,7 @@ import { compositeScore, subscores } from "./score";
 import { DEFAULT_WEIGHTS, type Account, type PlanTier } from "./types";
 
 /**
- * Synthetic book of business. Every account is drawn from a latent "health"
+ * Sample accounts. Every one is drawn from a latent "health"
  * variable, so the risk factors correlate the way they do in a real book:
  * the account that stopped logging in is also the one whose card started
  * failing and whose QBR never got rescheduled. That correlation is what

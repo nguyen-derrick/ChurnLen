@@ -1,30 +1,23 @@
 /**
- * ChurnLens insight rules.
+ * ChurnLens notes.
  *
- * Each rule is a pure function of the scored book. Every number quoted in a
- * sentence is also carried in `evidence`, so the prose and the dashboard can
- * never disagree.
- *
- * These rules deliberately include ones that criticize the configuration
- * rather than the book — `threshold-sanity` fires when the thresholds have
- * been dragged somewhere that makes the buckets meaningless, and
- * `weight-concentration` fires when the weights have collapsed onto a single
- * factor. A scoring tool that only ever comments on the data, and never on how
- * it has been set up, lets a user quietly tune their way to good news.
+ * Each rule is a pure function of the scored accounts. Every number quoted in
+ * a sentence is also carried in `evidence`, so the words and the figures can
+ * never disagree. Two rules look at the settings instead of the accounts:
+ * `threshold-sanity` and `weight-concentration` speak up when the scoring has
+ * been tuned into something that no longer tells anyone much.
  */
 
-import { type Rule, list, plural, qualifier, sentence, verb } from "./engine";
-import { formatMrr } from "@/components/bucket";
-import { playbook } from "@/lib/score";
+import { type Rule, list, plural, sentence, verb } from "./engine";
+import { money } from "@/lib/format";
+import { nextStep, pointsLost, saveFirst, type BookSummary } from "@/lib/score";
 import {
   FACTORS,
-  type Bucket,
   type FactorId,
   type ScoredAccount,
   type Thresholds,
   type Weights,
 } from "@/lib/types";
-import type { BookSummary } from "@/lib/score";
 
 export interface BookInsightInput {
   scored: ScoredAccount[];
@@ -33,11 +26,14 @@ export interface BookInsightInput {
   thresholds: Thresholds;
 }
 
-const pct = (n: number, digits = 1) => `${n.toFixed(digits)}%`;
+const pct = (n: number) => `${n.toFixed(0)}%`;
 
 function factorLabel(id: FactorId): string {
   return FACTORS.find((f) => f.id === id)?.label ?? id;
 }
+
+/** The label as it reads mid-sentence: "product use". */
+const inText = (label: string) => label.toLowerCase();
 
 function share(part: number, whole: number): number {
   return whole > 0 ? part / whole : 0;
@@ -48,11 +44,9 @@ export const BOOK_RULES: Rule<BookInsightInput>[] = [
   {
     id: "concentration-risk",
     describes:
-      "Checks whether at-risk MRR is concentrated in a few large accounts rather than spread across many small ones.",
+      "Checks whether the revenue at risk sits in a few large accounts or is spread across many small ones.",
     evaluate: ({ scored, summary }) => {
-      const atRisk = scored
-        .filter((a) => a.bucket === "At Risk")
-        .sort((a, b) => b.mrr - a.mrr);
+      const atRisk = saveFirst(scored);
       if (atRisk.length < 3 || summary.atRiskMrr <= 0) return null;
 
       const topThree = atRisk.slice(0, 3);
@@ -60,50 +54,40 @@ export const BOOK_RULES: Rule<BookInsightInput>[] = [
       const concentration = share(topThreeMrr, summary.atRiskMrr);
 
       // Spread risk is a different problem from concentrated risk, and only
-      // the concentrated case has an obvious next action.
+      // the concentrated case has an obvious first call to make.
       if (concentration < 0.4) {
         return {
           severity: "warning" as const,
-          title: `At-risk MRR is spread across ${plural(atRisk.length, "account")}, not concentrated`,
+          title: `Revenue at risk is spread across ${plural(atRisk.length, "account")}`,
           body: sentence(
-            `The three largest at-risk accounts hold ${formatMrr(topThreeMrr)} of`,
-            `${formatMrr(summary.atRiskMrr)}, only ${pct(concentration * 100, 0)} of the`,
-            "total at risk.",
-            "There is no small set of saves that fixes this, which usually points",
-            "at something systemic — onboarding, a pricing tier, or a segment the",
-            "product fits badly — rather than at a handful of unhappy customers.",
+            `The three largest hold ${money(topThreeMrr)} of`,
+            `${money(summary.atRiskMrr)}, or ${pct(concentration * 100)}.`,
+            "Saving a few accounts will not fix this. Something they share is more likely the cause.",
           ),
           evidence: [
-            { label: "At-risk MRR", value: formatMrr(summary.atRiskMrr) },
-            { label: "At-risk accounts", value: String(atRisk.length) },
-            { label: "Top 3 share", value: pct(concentration * 100) },
+            { label: "Revenue at Risk", value: money(summary.atRiskMrr) },
+            { label: "Accounts at Risk", value: String(atRisk.length) },
+            { label: "Held by Top 3", value: pct(concentration * 100) },
           ],
           recommendation:
-            "Look for what the at-risk accounts have in common — signup cohort, plan tier, seat count — before assigning individual saves.",
+            "Look for what these accounts have in common, such as plan, size or start date, before calling them one by one.",
           weight: share(summary.atRiskMrr, summary.totalMrr) * 100,
         };
       }
 
       return {
         severity: "critical" as const,
-        title: `${pct(concentration * 100, 0)} of at-risk MRR sits in just 3 accounts`,
+        title: `${pct(concentration * 100)} of the revenue at risk sits in 3 accounts`,
         body: sentence(
-          `${list(topThree.map((a) => a.name))} together carry`,
-          `${formatMrr(topThreeMrr)} of the ${formatMrr(summary.atRiskMrr)} at`,
-          "risk.",
-          `That is ${pct(share(topThreeMrr, summary.totalMrr) * 100)} of the entire`,
-          "book resting on three renewals.",
-          `The largest, ${topThree[0].name}, is scoring ${topThree[0].score} with`,
-          `${topThree[0].drivers[0]?.text.toLowerCase() ?? "no clear single driver"}.`,
+          `${list(topThree.map((a) => a.name))} bring in ${money(topThreeMrr)} of the`,
+          `${money(summary.atRiskMrr)} a month at risk.`,
+          `That is ${pct(share(topThreeMrr, summary.totalMrr) * 100)} of all monthly revenue.`,
         ),
-        evidence: [
-          ...topThree.map((a) => ({
-            label: a.name,
-            value: `${formatMrr(a.mrr)} · score ${a.score}`,
-          })),
-          { label: "Share of at-risk MRR", value: pct(concentration * 100) },
-        ],
-        recommendation: `Start with ${topThree[0].name}. ${playbook(topThree[0])}`,
+        evidence: topThree.map((a) => ({
+          label: a.name,
+          value: `${money(a.mrr)}, health ${a.score}`,
+        })),
+        recommendation: `Start with ${topThree[0].name}. ${nextStep(topThree[0])}`,
         weight: concentration * 100,
       };
     },
@@ -113,61 +97,43 @@ export const BOOK_RULES: Rule<BookInsightInput>[] = [
   {
     id: "dominant-driver",
     describes:
-      "Finds the factor dragging the most weighted points across the whole book, not just per account.",
-    evaluate: ({ scored }) => {
-      if (scored.length === 0) return null;
+      "Finds the signal costing the most health points across every account, not just the ones at risk.",
+    evaluate: ({ scored, weights }) => {
+      // All five signals count here. Each account only lists its worst three,
+      // so adding those up would overstate the leader's share.
+      const ranked = pointsLost(scored, weights);
+      const total = ranked.reduce((a, r) => a + r.points, 0);
+      if (total <= 0) return null;
 
-      // Sum weighted penalty per factor across every account, so a factor that
-      // is mildly bad everywhere can outrank one that is terrible in one place.
-      const penalties = new Map<FactorId, number>();
-      const appearances = new Map<FactorId, number>();
-
-      for (const a of scored) {
-        for (const d of a.drivers) {
-          penalties.set(d.factor, (penalties.get(d.factor) ?? 0) + d.penalty);
-          if (d === a.drivers[0]) {
-            appearances.set(d.factor, (appearances.get(d.factor) ?? 0) + 1);
-          }
-        }
-      }
-      if (penalties.size === 0) return null;
-
-      const ranked = [...penalties.entries()].sort((a, b) => b[1] - a[1]);
-      const [topFactor, topPenalty] = ranked[0];
-      const totalPenalty = ranked.reduce((a, [, p]) => a + p, 0);
-      const factorShare = share(topPenalty, totalPenalty);
-      const leadCount = appearances.get(topFactor) ?? 0;
+      const [top, second] = ranked;
+      const topShare = share(top.points, total);
+      const leadCount = scored.filter(
+        (a) => a.drivers[0]?.factor === top.factor && a.drivers[0].penalty > 0,
+      ).length;
 
       return {
-        severity: factorShare >= 0.35 ? ("serious" as const) : ("warning" as const),
-        title: `${factorLabel(topFactor)} is the biggest drag on the book`,
+        severity: topShare >= 0.35 ? ("serious" as const) : ("warning" as const),
+        title: `Biggest drag on health: ${top.label}`,
         body: sentence(
-          `Across ${plural(scored.length, "account")},`,
-          `${factorLabel(topFactor).toLowerCase()} accounts for`,
-          `${pct(factorShare * 100, 0)} of all the weighted points being lost, and`,
-          `it is the single worst driver for ${plural(leadCount, "account")}.`,
-          ranked.length > 1
-            ? `The next worst is ${factorLabel(ranked[1][0]).toLowerCase()} at ${pct(
-                share(ranked[1][1], totalPenalty) * 100,
-                0,
-              )}.`
+          `It causes ${pct(topShare * 100)} of the health points lost across`,
+          `${plural(scored.length, "account")}, and is the biggest problem for`,
+          `${leadCount.toLocaleString("en-US")} of them.`,
+          second.points > 0
+            ? `Next is ${inText(second.label)} at ${pct(share(second.points, total) * 100)}.`
             : "",
-          "A driver this widely shared is usually a process problem rather than",
-          "a set of individual account problems.",
         ),
-        evidence: ranked.slice(0, 3).map(([f, p]) => ({
-          label: factorLabel(f),
-          value: `${pct(share(p, totalPenalty) * 100, 0)} of lost points`,
+        evidence: ranked.slice(0, 3).map((r) => ({
+          label: r.label,
+          value: `${pct(share(r.points, total) * 100)} of points lost`,
         })),
-        recommendation:
-          topFactor === "relationship"
-            ? "If QBR recency is the book-wide drag, the fix is a scheduling cadence, not a push on individual accounts."
-            : topFactor === "billing"
-              ? "Book-wide payment failures usually mean a dunning or card-expiry process gap, not a set of unwilling customers."
-              : topFactor === "usage"
-                ? "Widespread low usage points at onboarding or at a workflow the product does not yet cover."
-                : undefined,
-        weight: factorShare * 100,
+        recommendation: {
+          relationship: "Set a regular cadence for account reviews, so none slips past 45 days.",
+          billing: "Check how declined and expired cards are followed up. This is usually a process gap, not unwilling customers.",
+          usage: "Look at onboarding first. When many accounts use little, they often never got set up properly.",
+          support: "Group the tickets by topic. One product problem may be behind many of them.",
+          engagement: "Call a few of the lowest survey scores and ask what would change their mind.",
+        }[top.factor],
+        weight: topShare * 100,
       };
     },
   },
@@ -176,68 +142,54 @@ export const BOOK_RULES: Rule<BookInsightInput>[] = [
   {
     id: "recoverable-mrr",
     describes:
-      "Estimates how much at-risk MRR would leave the at-risk bucket if each account's single worst driver were fixed.",
+      "Adds up the at-risk revenue that would move out of danger if each account's biggest problem were fixed.",
     evaluate: ({ scored, thresholds }) => {
-      const atRisk = scored.filter((a) => a.bucket === "At Risk");
+      const atRisk = saveFirst(scored);
       if (atRisk.length === 0) return null;
 
-      // Fixing the top driver recovers exactly its weighted penalty, because
-      // that is how the penalty is defined. No modeling assumption here.
-      let recoverableMrr = 0;
-      let wouldClear = 0;
-      for (const a of atRisk) {
-        const top = a.drivers[0];
-        if (!top) continue;
-        if (a.score + top.penalty >= thresholds.risk) {
-          recoverableMrr += a.mrr;
-          wouldClear++;
-        }
-      }
-      if (wouldClear === 0) {
+      // Fixing the top driver recovers its weighted penalty, because that is
+      // how the penalty is defined.
+      const clears = atRisk.filter(
+        (a) => a.score + (a.drivers[0]?.penalty ?? 0) >= thresholds.risk,
+      );
+      if (clears.length === 0) {
         return {
           severity: "serious" as const,
-          title: "No at-risk account recovers from fixing one driver alone",
+          title: "No at-risk account recovers from one fix alone",
           body: sentence(
-            `All ${plural(atRisk.length, "at-risk account")} would still score`,
-            `below the ${thresholds.risk}-point threshold even with their single`,
-            "worst driver fully resolved.",
-            "These are not one-problem accounts, and a single play will not move",
-            "them out of the bucket.",
+            `${atRisk.length === 1 ? "The one at-risk account" : `All ${atRisk.length} at-risk accounts`}`,
+            `would still score below ${thresholds.risk} with the biggest problem solved.`,
+            "Each one needs work on two or three fronts.",
           ),
           evidence: [
-            { label: "At-risk accounts", value: String(atRisk.length) },
-            { label: "Risk threshold", value: String(thresholds.risk) },
+            { label: "Accounts at Risk", value: String(atRisk.length) },
+            { label: "At Risk Below", value: String(thresholds.risk) },
           ],
           recommendation:
-            "Treat these as multi-touch recoveries and sequence two or three plays, or accept that some are not saveable and spend the time on the Watch list instead.",
+            "Plan two or three steps for each account, or spend the time on accounts in Watch instead.",
           weight: 55,
         };
       }
 
-      const totalAtRiskMrr = atRisk.reduce((a, x) => a + x.mrr, 0);
+      const total = atRisk.reduce((a, x) => a + x.mrr, 0);
+      const recoverable = clears.reduce((a, x) => a + x.mrr, 0);
 
       return {
         severity: "info" as const,
-        title: `${formatMrr(recoverableMrr)} clears the risk threshold on one fix each`,
+        title: `${money(recoverable)} a month could be saved with one fix per account`,
         body: sentence(
-          `${plural(wouldClear, "at-risk account")}, carrying`,
-          `${formatMrr(recoverableMrr)}, ${verb(wouldClear, "scores", "score")} above`,
-          `${thresholds.risk} once ${wouldClear === 1 ? "its" : "their"} single worst`,
-          "driver is resolved —",
-          `${qualifier(share(recoverableMrr, totalAtRiskMrr))} of the`,
-          `${formatMrr(totalAtRiskMrr)} currently at risk.`,
-          "That is arithmetic rather than a forecast: the recovery is exactly the",
-          "weighted penalty the driver is costing today, which is how the penalty",
-          "is defined.",
+          `${clears.length} of ${plural(atRisk.length, "at-risk account")}`,
+          `would reach ${thresholds.risk} or more once`,
+          `${clears.length === 1 ? "its" : "their"} biggest problem is fully solved.`,
+          "This is what the scoring adds up to, not a forecast.",
         ),
         evidence: [
-          { label: "Accounts that clear", value: `${wouldClear} of ${atRisk.length}` },
-          { label: "MRR recovered", value: formatMrr(recoverableMrr) },
-          { label: "Still at risk after", value: formatMrr(totalAtRiskMrr - recoverableMrr) },
+          { label: "Accounts That Recover", value: `${clears.length} of ${atRisk.length}` },
+          { label: "Revenue Recovered", value: money(recoverable) },
+          { label: "Still at Risk After", value: money(total - recoverable) },
         ],
-        recommendation:
-          "Work these first. They are the highest return per hour of CSM time in the book.",
-        weight: share(recoverableMrr, totalAtRiskMrr) * 100,
+        recommendation: "Work on the biggest problem in each account first.",
+        weight: share(recoverable, total) * 100,
       };
     },
   },
@@ -246,38 +198,32 @@ export const BOOK_RULES: Rule<BookInsightInput>[] = [
   {
     id: "watch-list-pressure",
     describes:
-      "Flags Watch accounts sitting within a few points of the risk threshold, where the bucket label is hiding how close they are.",
+      "Flags accounts in Watch that sit within a few points of becoming at risk.",
     evaluate: ({ scored, thresholds }) => {
       const margin = 5;
-      const nearlyAtRisk = scored.filter(
-        (a) =>
-          a.bucket === "Watch" &&
-          a.score < thresholds.risk + margin,
+      const near = scored.filter(
+        (a) => a.bucket === "Watch" && a.score < thresholds.risk + margin,
       );
-      if (nearlyAtRisk.length === 0) return null;
+      if (near.length === 0) return null;
 
-      const mrr = nearlyAtRisk.reduce((a, x) => a + x.mrr, 0);
-      const biggest = [...nearlyAtRisk].sort((a, b) => b.mrr - a.mrr)[0];
+      const mrr = near.reduce((a, x) => a + x.mrr, 0);
+      const biggest = [...near].sort((a, b) => b.mrr - a.mrr)[0];
 
       return {
         severity: "warning" as const,
-        title: `${formatMrr(mrr)} is within ${margin} points of dropping into At Risk`,
+        title: `${money(mrr)} a month is within ${margin} points of becoming at risk`,
         body: sentence(
-          `${plural(nearlyAtRisk.length, "account")} currently labeled Watch`,
-          `${verb(nearlyAtRisk.length, "sits", "sit")} between ${thresholds.risk} and`,
-          `${thresholds.risk + margin - 1}, carrying ${formatMrr(mrr)}.`,
-          "The bucket label makes them look settled; the scores say they are one",
-          "bad month from the at-risk list.",
-          `The largest is ${biggest.name} at ${formatMrr(biggest.mrr)}, scoring`,
+          `${plural(near.length, "account")} in Watch ${verb(near.length, "scores", "score")}`,
+          `${thresholds.risk} to ${thresholds.risk + margin - 1}, just above the line.`,
+          `The largest is ${biggest.name} at ${money(biggest.mrr)} a month, with a health score of`,
           `${biggest.score}.`,
         ),
         evidence: [
-          { label: "Accounts", value: String(nearlyAtRisk.length) },
-          { label: "MRR exposed", value: formatMrr(mrr) },
-          { label: "Score band", value: `${thresholds.risk}–${thresholds.risk + margin - 1}` },
+          { label: "Accounts", value: String(near.length) },
+          { label: "Monthly Revenue", value: money(mrr) },
+          { label: "Health Score", value: `${thresholds.risk} to ${thresholds.risk + margin - 1}` },
         ],
-        recommendation:
-          "Cheaper to hold than to recover. Put these on the same cadence as the at-risk list before they cross.",
+        recommendation: "Check in now. Keeping an account is easier than winning it back.",
         weight: 45,
       };
     },
@@ -287,54 +233,49 @@ export const BOOK_RULES: Rule<BookInsightInput>[] = [
   {
     id: "trend-direction",
     describes:
-      "Compares at-risk MRR now against 12 weeks ago to say whether the book is deteriorating or recovering.",
+      "Compares revenue at risk now with the start of the 12 weeks to say whether things are getting better or worse.",
     evaluate: ({ summary }) => {
-      const trend = summary.trend;
-      if (trend.length < 4) return null;
+      // An imported file is one snapshot, so there is no trend to report.
+      if (!summary.hasHistory) return null;
 
-      const first = trend[0].atRiskMrr;
-      const last = trend[trend.length - 1].atRiskMrr;
+      const first = summary.trend[0].atRiskMrr;
+      const last = summary.trend[summary.trend.length - 1].atRiskMrr;
       const delta = last - first;
       if (first <= 0 && last <= 0) return null;
 
+      const evidence = [
+        { label: "Week 1", value: money(first) },
+        { label: "Now", value: money(last) },
+      ];
       const changePct = first > 0 ? (delta / first) * 100 : 100;
       if (Math.abs(changePct) < 5) {
         return {
           severity: "info" as const,
-          title: "At-risk MRR has been flat for 12 weeks",
+          title: "Revenue at risk has been flat for 12 weeks",
           body: sentence(
-            `At-risk MRR moved from ${formatMrr(first)} to ${formatMrr(last)} over`,
-            "the last 12 weeks, a change of under 5%.",
-            "Whatever is driving accounts into the at-risk bucket is being matched",
-            "by whatever is pulling them out — the book is stable, not improving.",
+            `It moved from ${money(first)} to ${money(last)} a month, a change of under 5%.`,
+            "Accounts are slipping about as fast as others recover.",
           ),
-          evidence: [
-            { label: "12 weeks ago", value: formatMrr(first) },
-            { label: "Now", value: formatMrr(last) },
-          ],
+          evidence,
           weight: 20,
         };
       }
 
       const worsening = delta > 0;
+      const size = first > 0 ? ` ${pct(Math.abs(changePct))}` : "";
       return {
         severity: worsening ? ("serious" as const) : ("good" as const),
-        title: worsening
-          ? `At-risk MRR has grown ${pct(Math.abs(changePct), 0)} in 12 weeks`
-          : `At-risk MRR has fallen ${pct(Math.abs(changePct), 0)} in 12 weeks`,
+        title: `Revenue at risk has ${worsening ? "grown" : "fallen"}${size} in 12 weeks`,
         body: sentence(
-          `At-risk MRR moved from ${formatMrr(first)} to ${formatMrr(last)}, a`,
-          `${worsening ? "rise" : "fall"} of ${formatMrr(Math.abs(delta))}.`,
+          `It went from ${money(first)} to ${money(last)} a month, a`,
+          `${worsening ? "rise" : "fall"} of ${money(Math.abs(delta))}.`,
           worsening
-            ? "The book is deteriorating faster than it is being saved, so the gap compounds for as long as that holds."
-            : "Whatever is being done is outpacing the rate accounts are falling into the bucket.",
-          "This trend is modeled from each account's score history, so it moves",
-          "with the weights in Settings — it is not an independent measurement.",
+            ? "Accounts are slipping faster than they are being saved."
+            : "Accounts are recovering faster than others slip.",
         ),
         evidence: [
-          { label: "12 weeks ago", value: formatMrr(first) },
-          { label: "Now", value: formatMrr(last) },
-          { label: "Change", value: `${delta > 0 ? "+" : "−"}${formatMrr(Math.abs(delta))}` },
+          ...evidence,
+          { label: "Change", value: `${worsening ? "+" : "−"}${money(Math.abs(delta))}` },
         ],
         weight: Math.abs(changePct),
       };
@@ -345,7 +286,7 @@ export const BOOK_RULES: Rule<BookInsightInput>[] = [
   {
     id: "tier-pattern",
     describes:
-      "Tests whether risk is concentrated in one plan tier rather than spread evenly across them.",
+      "Tests whether one plan has far more accounts at risk than another.",
     evaluate: ({ scored }) => {
       if (scored.length < 12) return null;
 
@@ -377,21 +318,17 @@ export const BOOK_RULES: Rule<BookInsightInput>[] = [
 
       return {
         severity: gap >= 0.3 ? ("serious" as const) : ("warning" as const),
-        title: `${worst.tier} accounts fail at ${pct(worst.rate * 100, 0)}, against ${pct(best.rate * 100, 0)} for ${best.tier}`,
+        title: `${pct(worst.rate * 100)} of ${worst.tier} accounts are at risk, against ${pct(best.rate * 100)} on ${best.tier}`,
         body: sentence(
           `${worst.atRisk} of ${plural(worst.n, `${worst.tier} account`)}`,
-          `${verb(worst.atRisk)} at risk, carrying ${formatMrr(worst.mrr)}.`,
-          `${best.tier} runs at ${pct(best.rate * 100, 0)} over`,
-          `${plural(best.n, "account")}.`,
-          "A gap that size between tiers is a segment problem — the product, the",
-          "price or the onboarding is fitting one group markedly worse than the",
-          "other.",
+          `${verb(worst.atRisk)} at risk, worth ${money(worst.mrr)} a month.`,
+          "A gap this wide points to the plan itself: the product, the price or the setup.",
         ),
         evidence: rates.map((r) => ({
           label: r.tier,
-          value: `${pct(r.rate * 100, 0)} at risk (${r.atRisk}/${r.n})`,
+          value: `${r.atRisk} of ${r.n} at risk`,
         })),
-        recommendation: `Before assigning saves, work out why ${worst.tier} churns and ${best.tier} does not. Individual plays will not close a structural gap.`,
+        recommendation: `Find out what ${worst.tier} customers struggle with before calling accounts one by one.`,
         weight: gap * 100,
       };
     },
@@ -401,7 +338,7 @@ export const BOOK_RULES: Rule<BookInsightInput>[] = [
   {
     id: "weight-concentration",
     describes:
-      "Warns when the scoring weights have collapsed onto one or two factors, making the composite score a proxy for a single input.",
+      "Warns when the scoring leans so hard on one signal that the others barely count.",
     evaluate: ({ weights }) => {
       const entries = Object.entries(weights) as [FactorId, number][];
       const total = entries.reduce((a, [, w]) => a + w, 0);
@@ -413,26 +350,26 @@ export const BOOK_RULES: Rule<BookInsightInput>[] = [
 
       if (topShare < 0.5 && zeroed.length === 0) return null;
 
+      const top = factorLabel(sorted[0][0]);
       return {
         severity: topShare >= 0.6 ? ("warning" as const) : ("info" as const),
         title:
           topShare >= 0.5
-            ? `${factorLabel(sorted[0][0])} alone carries ${pct(topShare * 100, 0)} of the score`
-            : `${plural(zeroed.length, "factor")} ${verb(zeroed.length, "is", "are")} switched off`,
+            ? `${top} alone carries ${pct(topShare * 100)} of the score`
+            : `${plural(zeroed.length, "signal")} ${verb(zeroed.length)} switched off`,
         body: sentence(
           topShare >= 0.5
-            ? `With ${pct(topShare * 100, 0)} of the weight on ${factorLabel(sorted[0][0]).toLowerCase()}, the composite score is close to a relabeling of that one input — the other factors can barely move an account between buckets.`
+            ? `With this much weight on ${inText(top)}, the other signals can barely move an account.`
             : "",
           zeroed.length > 0
-            ? `${list(zeroed.map(([f]) => factorLabel(f)))} ${verb(zeroed.length, "is", "are")} weighted at zero, so ${zeroed.length === 1 ? "it is" : "they are"} invisible to the score no matter how bad ${zeroed.length === 1 ? "it gets" : "they get"}.`
+            ? `${list(zeroed.map(([f]) => factorLabel(f)))} ${verb(zeroed.length)} weighted at zero, so the score ignores ${zeroed.length === 1 ? "it" : "them"} completely.`
             : "",
-          "That may be deliberate. It is worth knowing before anyone reads the",
-          "buckets as an overall health judgment.",
         ),
         evidence: sorted.map(([f, w]) => ({
           label: factorLabel(f),
-          value: `${pct(share(w, total) * 100, 0)}`,
+          value: pct(share(w, total) * 100),
         })),
+        recommendation: "Open Scoring to rebalance the weights, or reset them.",
         weight: topShare * 60,
       };
     },
@@ -442,28 +379,25 @@ export const BOOK_RULES: Rule<BookInsightInput>[] = [
   {
     id: "threshold-sanity",
     describes:
-      "Checks whether the bucket thresholds leave a usable Watch band and a non-empty At Risk bucket.",
+      "Checks that the health lines leave a usable Watch group and flag a sensible number of accounts.",
     evaluate: ({ scored, thresholds, summary }) => {
       const band = thresholds.healthy - thresholds.risk;
-      const counts = summary.counts as Record<Bucket, number>;
+      const { counts } = summary;
 
       if (band <= 5) {
         return {
           severity: "warning" as const,
           title: `The Watch band is only ${plural(band, "point")} wide`,
           body: sentence(
-            `With the risk threshold at ${thresholds.risk} and healthy at`,
-            `${thresholds.healthy}, accounts jump almost directly from At Risk to`,
-            "Healthy.",
-            "Watch exists to catch accounts while intervening is still cheap, and a",
-            "band this narrow removes that warning.",
+            `At risk ends at ${thresholds.risk} and healthy starts at ${thresholds.healthy}.`,
+            "Accounts jump almost straight from one to the other, with no early warning.",
           ),
           evidence: [
-            { label: "Risk threshold", value: String(thresholds.risk) },
-            { label: "Healthy threshold", value: String(thresholds.healthy) },
-            { label: "Watch accounts", value: String(counts.Watch) },
+            { label: "At Risk Below", value: String(thresholds.risk) },
+            { label: "Healthy From", value: String(thresholds.healthy) },
+            { label: "Accounts in Watch", value: String(counts.Watch) },
           ],
-          recommendation: "Widen the gap to at least 20 points unless you have a reason not to.",
+          recommendation: "Leave at least 20 points between the two lines.",
           weight: 70,
         };
       }
@@ -472,17 +406,15 @@ export const BOOK_RULES: Rule<BookInsightInput>[] = [
         const lowest = [...scored].sort((a, b) => a.score - b.score)[0];
         return {
           severity: "info" as const,
-          title: "Nothing is at risk under the current thresholds",
+          title: "Nothing is at risk right now",
           body: sentence(
-            `The lowest-scoring account in the book is ${lowest.name} at`,
-            `${lowest.score}, above the risk threshold of ${thresholds.risk}.`,
-            "Either the book is genuinely healthy or the threshold is set low",
-            "enough that it never fires — worth checking which, since an alert",
-            "that never fires looks exactly like good news.",
+            `The lowest health score is ${lowest.name} at ${lowest.score}, and the at-risk line is`,
+            `${thresholds.risk}.`,
+            "Either every account is in good shape, or the line is set too low to catch anything.",
           ),
           evidence: [
-            { label: "Lowest score", value: `${lowest.name} · ${lowest.score}` },
-            { label: "Risk threshold", value: String(thresholds.risk) },
+            { label: "Lowest Score", value: `${lowest.name}, ${lowest.score}` },
+            { label: "At Risk Below", value: String(thresholds.risk) },
           ],
           weight: 30,
         };
@@ -491,20 +423,16 @@ export const BOOK_RULES: Rule<BookInsightInput>[] = [
       if (share(counts["At Risk"], scored.length) > 0.5) {
         return {
           severity: "warning" as const,
-          title: `${pct(share(counts["At Risk"], scored.length) * 100, 0)} of the book is flagged At Risk`,
+          title: `${pct(share(counts["At Risk"], scored.length) * 100)} of accounts are marked at risk`,
           body: sentence(
-            `${plural(counts["At Risk"], "account")} out of ${scored.length} are`,
-            "below the risk threshold.",
-            "When most of the book is flagged, the flag stops prioritizing anything",
-            "— either the threshold is too high for this data, or the real problem",
-            "is upstream of individual accounts.",
+            `${counts["At Risk"]} of ${plural(scored.length, "account")} score below ${thresholds.risk}.`,
+            "When most accounts are flagged, the list no longer says where to start.",
           ),
           evidence: [
-            { label: "At risk", value: `${counts["At Risk"]} of ${scored.length}` },
-            { label: "Risk threshold", value: String(thresholds.risk) },
+            { label: "Accounts at Risk", value: `${counts["At Risk"]} of ${scored.length}` },
+            { label: "At Risk Below", value: String(thresholds.risk) },
           ],
-          recommendation:
-            "Lower the threshold until the at-risk list is a week's work, and track the rest on the Watch list.",
+          recommendation: "Lower the line until the list is about a week of work.",
           weight: 65,
         };
       }
@@ -517,8 +445,8 @@ export const BOOK_RULES: Rule<BookInsightInput>[] = [
   {
     id: "expansion-candidates",
     describes:
-      "Surfaces healthy, high-usage accounts worth approaching for expansion rather than retention.",
-    evaluate: ({ scored, thresholds }) => {
+      "Finds healthy accounts with strong product use that may be ready to buy more.",
+    evaluate: ({ scored, summary, thresholds }) => {
       const candidates = scored
         .filter(
           (a) =>
@@ -533,26 +461,22 @@ export const BOOK_RULES: Rule<BookInsightInput>[] = [
 
       const mrr = candidates.reduce((a, x) => a + x.mrr, 0);
       const top = candidates.slice(0, 3);
+      const rest = candidates.length - top.length;
 
       return {
         severity: "good" as const,
-        title: `${plural(candidates.length, "account")} ${verb(candidates.length, "is", "are")} scoring well enough to approach for expansion`,
+        title: `${plural(candidates.length, "account")} ${verb(candidates.length, "looks", "look")} ready to grow`,
         body: sentence(
-          `${list(top.map((a) => a.name))}`,
-          candidates.length > 3 ? `and ${candidates.length - 3} others` : "",
-          `clear ${thresholds.healthy + 10} overall with strong usage and`,
-          `engagement, and together hold ${formatMrr(mrr)}.`,
-          "A retention tool spends most of its attention on the bottom of the",
-          "book; these are the accounts where the next conversation is about",
-          "growth rather than rescue.",
+          `${list([...top.map((a) => a.name), ...(rest > 0 ? [plural(rest, "other")] : [])])}`,
+          `${verb(candidates.length, "scores", "score")} ${thresholds.healthy + 10} or more, with strong product use and good survey scores.`,
+          `Together that is ${money(mrr)} a month.`,
         ),
         evidence: top.map((a) => ({
           label: a.name,
-          value: `${formatMrr(a.mrr)} · score ${a.score}`,
+          value: `${money(a.mrr)}, health ${a.score}`,
         })),
-        recommendation:
-          "Route these to whoever owns expansion, with the usage numbers attached — a reference call or a seat conversation lands better than a check-in.",
-        weight: share(mrr, scored.reduce((a, x) => a + x.mrr, 0)) * 100,
+        recommendation: "Offer an expansion conversation, or ask for a reference.",
+        weight: share(mrr, summary.totalMrr) * 100,
       };
     },
   },

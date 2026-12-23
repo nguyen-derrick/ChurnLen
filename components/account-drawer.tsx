@@ -1,73 +1,37 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import {
-  PolarAngleAxis,
-  PolarGrid,
-  PolarRadiusAxis,
-  Radar,
-  RadarChart,
-  ResponsiveContainer,
-} from "recharts";
-import {
-  BUCKET_INK,
-  BucketChip,
-  formatMrr,
-  formatMrrFull,
-} from "@/components/bucket";
-import { Panel, StatusBadge, type Tone } from "@/components/ds";
-import { playbook } from "@/lib/score";
+import { createPortal } from "react-dom";
+import { BUCKET_COLOR, Change, HealthLine, IconClose, ScoreRing, StatusPill, healthRange } from "@/components/bits";
+import { moneyFull } from "@/lib/format";
+import { bucketFor, healthChange, nextStep } from "@/lib/score";
 import { useLens } from "@/lib/store";
 import { FACTORS, type ScoredAccount } from "@/lib/types";
 
-const SEVERITY_TONE: Record<"high" | "medium" | "low", Tone> = {
-  high: "critical",
-  medium: "warning",
-  low: "neutral",
-};
-
-function subscoreTone(value: number): Tone {
-  if (value >= 70) return "good";
-  if (value >= 40) return "warning";
-  return "critical";
-}
-
-export function AccountDrawer({
-  account: a,
-  onClose,
-}: {
-  account: ScoredAccount;
-  onClose: () => void;
-}) {
-  const { weights } = useLens();
+/** One account in full: score, next step, reasons, and the figures behind them. */
+export function AccountDrawer({ account: a, onClose }: { account: ScoredAccount; onClose: () => void }) {
+  const { thresholds } = useLens();
   const panelRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
-  /**
-   * Dialog behavior the previous version was missing entirely: Escape to
-   * close, focus moved into the panel on open and returned to wherever it was
-   * on close, and Tab kept inside while it is open. A dialog you cannot close
-   * or escape from with a keyboard is not usable without a mouse.
-   */
+  // Dialog manners: focus moves in and comes back, Escape closes, Tab stays
+  // inside, and the page behind does not scroll.
   useEffect(() => {
-    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const before = document.activeElement as HTMLElement | null;
     closeRef.current?.focus();
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.stopPropagation();
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key !== "Tab" || !panelRef.current) return;
-
-      const focusable = panelRef.current.querySelectorAll<HTMLElement>(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-      );
-      if (focusable.length === 0) return;
-      const first = focusable[0];
-      const last = focusable[focusable.length - 1];
-
+      const stops = panelRef.current.querySelectorAll<HTMLElement>("button, [href], [tabindex='0']");
+      const first = stops[0];
+      const last = stops[stops.length - 1];
       if (e.shiftKey && document.activeElement === first) {
         e.preventDefault();
         last.focus();
@@ -78,207 +42,128 @@ export function AccountDrawer({
     };
 
     document.addEventListener("keydown", onKeyDown, true);
-    // Stop the page behind the drawer scrolling under it.
-    const prevOverflow = document.body.style.overflow;
+    const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-
     return () => {
       document.removeEventListener("keydown", onKeyDown, true);
-      document.body.style.overflow = prevOverflow;
-      previouslyFocused?.focus?.();
+      document.body.style.overflow = overflow;
+      before?.focus?.();
     };
-  }, [onClose]);
+  }, []);
 
-  const radarData = FACTORS.map((f) => ({
-    factor: f.label,
-    value: a.subscores[f.id],
-  }));
+  const change = healthChange(a);
+  const reasons = a.drivers.filter((d) => d.penalty >= 0.5);
+  const perSeat = a.seats > 0 ? a.logins30 / a.seats : 0;
 
-  return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-black/50 backdrop-blur-[1px]"
-      onClick={onClose}
-    >
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/45" onClick={onClose}>
       <aside
         ref={panelRef}
-        className="h-full w-full max-w-lg overflow-y-auto border-l border-line-strong bg-plane p-5 shadow-e3 md:p-6"
-        onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
-        aria-label={`Score breakdown for ${a.name}`}
+        aria-labelledby="account-name"
+        onClick={(e) => e.stopPropagation()}
+        className="drawer h-full w-full max-w-[520px] overflow-y-auto bg-page p-5 shadow-2xl sm:border-l sm:border-edge sm:p-7"
       >
-        <div className="flex items-start justify-between gap-4">
-          <div className="min-w-0">
-            <h2 className="text-lg font-semibold tracking-[-0.02em] text-ink-1">
+        <div className="flex items-start gap-4">
+          <ScoreRing score={a.score} bucket={a.bucket} size={68} />
+          <div className="min-w-0 flex-1">
+            <h2 id="account-name" className="m-0 text-[22px] font-semibold leading-tight tracking-tight">
               {a.name}
             </h2>
-            <p className="mt-1 text-xs text-ink-2">
-              {a.tier} · {formatMrrFull(a.mrr)} MRR ·{" "}
-              {a.seats.toLocaleString("en-US")} seats
+            <p className="num m-0 mt-1 text-dim">
+              {moneyFull(a.mrr)} a month, {a.tier} plan
             </p>
+            <div className="mt-1.5">
+              <StatusPill bucket={a.bucket} />
+            </div>
           </div>
-          <button
-            ref={closeRef}
-            onClick={onClose}
-            aria-label="Close score breakdown"
-            className="-mr-1 -mt-1 rounded-md p-1.5 text-ink-2 transition-colors hover:bg-surface-2 hover:text-ink-1"
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-              strokeLinecap="round"
-              aria-hidden="true"
-            >
-              <path d="M6 6l12 12M18 6L6 18" />
-            </svg>
+          <button ref={closeRef} type="button" onClick={onClose} aria-label="Close details" className="s-theme shrink-0">
+            <IconClose />
           </button>
         </div>
 
-        {/* Score ---------------------------------------------------------- */}
-        <div className="mt-5 flex items-center gap-5 rounded-lg border border-line bg-surface-1 p-5 shadow-e1">
-          <div
-            className={`text-3xl font-semibold leading-none tracking-[-0.03em] ${BUCKET_INK[a.bucket]}`}
-          >
-            {a.score}
-          </div>
-          <div className="min-w-0">
-            <BucketChip bucket={a.bucket} />
-            <p className="mt-1.5 text-xs leading-snug text-ink-2">
-              Weighted blend of five subscores. Every point is traceable to the
-              weights in Settings.
-            </p>
-          </div>
-        </div>
-
-        {/* Drivers -------------------------------------------------------- */}
-        <section className="mt-5" aria-labelledby="drawer-drivers">
-          <h3
-            id="drawer-drivers"
-            className="text-xs font-semibold uppercase tracking-[0.06em] text-ink-2"
-          >
-            Top drivers
-          </h3>
-          <ul className="mt-2.5 space-y-2">
-            {a.drivers.map((d) => (
-              <li
-                key={d.factor}
-                className="flex items-center justify-between gap-3 rounded-md border border-line bg-surface-1 p-3"
-              >
-                <span className="text-sm leading-snug text-ink-1">{d.text}</span>
-                <StatusBadge tone={SEVERITY_TONE[d.severity]} size="sm">
-                  −{d.penalty.toFixed(1)} pts
-                </StatusBadge>
-              </li>
-            ))}
-          </ul>
-          <p className="mt-2 text-micro leading-snug text-ink-3">
-            Each figure is the weighted points that factor is costing right now,
-            so fixing the top driver recovers exactly that many points.
-          </p>
+        <section className="mt-5 rounded-2xl bg-brand-soft p-4">
+          <h3 className="m-0 text-[15px] font-semibold text-brand">Next Step</h3>
+          <p className="m-0 mt-1 text-[16px]">{nextStep(a)}</p>
         </section>
 
-        {/* Subscores ------------------------------------------------------ */}
-        <Panel className="mt-5" as="section">
-          <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-ink-2">
-            Subscores
-          </h3>
+        {a.history && change && (
+          <section className="s-card mt-4">
+            <div className="mb-4 flex items-baseline justify-between gap-3">
+              <h3 className="m-0 text-[16px] font-semibold">Health, Last 12 Weeks</h3>
+              <span className="num text-[14px] text-dim">
+                <Change pct={change.pct} className="text-[16px]" /> ({change.from} to {change.to})
+              </span>
+            </div>
+            <HealthLine
+              history={a.history}
+              line={thresholds.risk}
+              height={84}
+              {...healthRange([a.history], thresholds.risk)}
+            />
+            <p className="m-0 mt-3 text-[14px] text-dim">
+              The dashed line is {thresholds.risk}. Below it, an account is at risk.
+            </p>
+          </section>
+        )}
 
-          <div className="mt-2 h-48">
-            <ResponsiveContainer width="100%" height="100%">
-              <RadarChart data={radarData} outerRadius="70%">
-                <PolarGrid stroke="var(--line-strong)" />
-                <PolarAngleAxis
-                  dataKey="factor"
-                  tick={{ fill: "var(--ink-2)", fontSize: 10 }}
-                />
-                {/* Fixing the radius domain to 0-100 matters: left to auto,
-                    Recharts rescales per account and two accounts with very
-                    different subscores draw the identical shape. */}
-                <PolarRadiusAxis domain={[0, 100]} tick={false} axisLine={false} />
-                <Radar
-                  dataKey="value"
-                  stroke="var(--accent)"
-                  fill="var(--accent)"
-                  fillOpacity={0.22}
-                  isAnimationActive={false}
-                  className="viz-mark"
-                />
-              </RadarChart>
-            </ResponsiveContainer>
-          </div>
+        {reasons.length > 0 && (
+          <section className="s-card mt-4">
+            <h3 className="m-0 text-[16px] font-semibold">What Is Lowering the Score</h3>
+            <ul className="m-0 mt-2 list-none p-0">
+              {reasons.map((d) => (
+                <li key={d.factor} className="flex items-baseline justify-between gap-4 border-edge py-2.5 [&+&]:border-t">
+                  <span>{d.text}</span>
+                  <span className="num shrink-0 font-semibold text-bad">−{d.penalty.toFixed(0)} points</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
-          {/* The radar is the overview; this list is the accessible version
-              of the same five numbers. */}
-          <dl className="mt-1 space-y-2">
+        <section className="s-card mt-4">
+          <h3 className="m-0 text-[16px] font-semibold">Score by Signal, Out of 100</h3>
+          <dl className="m-0 mt-3 grid gap-3">
             {FACTORS.map((f) => {
               const value = a.subscores[f.id];
-              const tone = subscoreTone(value);
               return (
-                <div key={f.id} className="flex items-center gap-3">
-                  <dt className="w-32 shrink-0 text-xs text-ink-2">{f.label}</dt>
-                  <dd className="flex flex-1 items-center gap-3">
-                    <div
-                      className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-3"
-                      role="img"
-                      aria-label={`${f.label}: ${value} out of 100`}
-                    >
-                      <div
-                        className="h-full rounded-full"
-                        style={{
-                          width: `${value}%`,
-                          backgroundColor: `var(--${tone})`,
-                        }}
-                      />
-                    </div>
-                    <span className="w-20 shrink-0 whitespace-nowrap text-right text-xs tabular-nums text-ink-1">
-                      {value}
-                      <span className="text-ink-3"> · {weights[f.id]}%</span>
-                    </span>
+                <div key={f.id} className="grid grid-cols-[132px_1fr_34px] items-center gap-3">
+                  <dt>{f.label}</dt>
+                  <dd className="bar m-0" aria-hidden="true">
+                    <span style={{ width: `${value}%`, background: BUCKET_COLOR[bucketFor(value, thresholds)] }} />
                   </dd>
+                  <dd className="num m-0 text-right font-semibold">{value}</dd>
                 </div>
               );
             })}
           </dl>
-        </Panel>
+        </section>
 
-        {/* Raw fields ----------------------------------------------------- */}
-        <Panel className="mt-5" as="section">
-          <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-ink-2">
-            Underlying fields
-          </h3>
-          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3">
-            <Field label="Logins (30d)" value={a.logins30.toLocaleString("en-US")} />
-            <Field label="Feature adoption" value={`${a.featureAdoptionPct}%`} />
-            <Field label="NPS" value={`${a.nps}/10`} />
-            <Field label="Tenure" value={`${a.tenureMonths} months`} />
-            <Field label="Tickets (90d)" value={`${a.tickets90}`} />
-            <Field label="Payment failures" value={`${a.paymentFailures}`} />
-            <Field label="Last QBR" value={`${a.lastQbrDays} days ago`} />
-            <Field label="MRR per seat" value={formatMrr(a.mrr / Math.max(1, a.seats))} />
+        <section className="s-card mt-4">
+          <h3 className="m-0 text-[16px] font-semibold">Account Data</h3>
+          <dl className="m-0 mt-3 grid grid-cols-2 gap-x-5 gap-y-3">
+            <Fact label="Seats" value={a.seats.toLocaleString("en-US")} />
+            <Fact label="Customer for" value={`${a.tenureMonths} months`} />
+            <Fact label="Logins per seat, 30 days" value={perSeat.toFixed(1)} />
+            <Fact label="Features used" value={`${Math.round(a.featureAdoptionPct)}%`} />
+            <Fact label="Survey score" value={`${a.nps} out of 10`} />
+            <Fact label="Last review" value={`${a.lastQbrDays} days ago`} />
+            <Fact label="Support tickets, 90 days" value={String(a.tickets90)} />
+            <Fact label="Declined payments, 90 days" value={String(a.paymentFailures)} />
           </dl>
-        </Panel>
-
-        {/* Playbook ------------------------------------------------------- */}
-        <section className="mt-5 rounded-lg border-l-2 border-accent bg-accent-wash p-4">
-          <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-accent-ink">
-            Suggested play
-          </h3>
-          <p className="mt-1.5 text-sm leading-normal text-ink-1">{playbook(a)}</p>
         </section>
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }
 
-function Field({ label, value }: { label: string; value: string }) {
+function Fact({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <dt className="text-xs text-ink-3">{label}</dt>
-      <dd className="mt-0.5 text-sm tabular-nums text-ink-1">{value}</dd>
+      <dt className="text-[13px] text-dim">{label}</dt>
+      <dd className="num m-0 font-medium">{value}</dd>
     </div>
   );
 }

@@ -5,17 +5,27 @@ import {
   bucketFor,
   compositeScore,
   drivers,
+  healthChange,
+  nextStep,
+  pointsLost,
   relationshipScore,
+  riskChange,
+  saveFirst,
   scoreAccount,
+  scoreBook,
+  shortReasons,
   subscores,
+  summarize,
   supportScore,
   usageScore,
 } from "./score";
 import {
   DEFAULT_THRESHOLDS,
   DEFAULT_WEIGHTS,
+  cleanThresholds,
   type Account,
 } from "./types";
+import { money } from "./format";
 
 const account = (partial: Partial<Account>): Account => ({
   id: "T-1",
@@ -117,7 +127,7 @@ describe("drivers", () => {
     const a = account({ paymentFailures: 2, nps: 2, lastQbrDays: 200, logins30: 300, featureAdoptionPct: 95, tickets90: 0 });
     const d = drivers(a, subscores(a), DEFAULT_WEIGHTS);
     const texts = d.map((x) => x.text).join(" | ");
-    expect(texts).toContain("2 payment failures");
+    expect(texts).toContain("2 declined payments");
   });
 });
 
@@ -148,5 +158,91 @@ describe("generateBook", () => {
     expect(buckets.has("Healthy")).toBe(true);
     expect(buckets.has("Watch")).toBe(true);
     expect(buckets.has("At Risk")).toBe(true);
+  });
+});
+
+const sample = () => scoreBook(generateBook(), DEFAULT_WEIGHTS, DEFAULT_THRESHOLDS);
+
+describe("save these first", () => {
+  it("opens on the three accounts shown on the portfolio card, with the same figures", () => {
+    const rows = saveFirst(sample(), 3).map((a) => [
+      a.name,
+      money(a.mrr),
+      Math.round(healthChange(a)!.pct),
+      a.score,
+    ]);
+    expect(rows).toEqual([
+      ["Halcyon Legal", "$28.0k", -18, 36],
+      ["Veldt Robotics", "$18.5k", -12, 29],
+      ["Vantage Realty", "$15.0k", -18, 23],
+    ]);
+  });
+
+  it("holds only at-risk accounts, and adds up to the total on the page", () => {
+    const scored = sample();
+    const list = saveFirst(scored);
+    expect(list.every((a) => a.bucket === "At Risk")).toBe(true);
+    expect(list.reduce((s, a) => s + a.mrr, 0)).toBe(
+      summarize(scored, DEFAULT_THRESHOLDS).atRiskMrr,
+    );
+  });
+
+  it("writes the next step from the account's own problems", () => {
+    const steps = saveFirst(sample(), 3).map(nextStep);
+    expect(steps[0]).toMatch(/account review.*train their team/);
+    expect(steps[1]).toMatch(/^Fix the declined payments, then train/);
+    expect(steps[2]).toMatch(/^Fix the declined payments, then restart onboarding/);
+  });
+
+  it("gives a short reason that explains both halves of the next step", () => {
+    expect(saveFirst(sample(), 3).map(shortReasons)).toEqual([
+      { title: "Low product use", detail: "1.5 logins per seat a month", also: "no review in 247 days" },
+      { title: "Low product use", detail: "0.9 logins per seat a month", also: "2 declined payments" },
+      { title: "Low product use", detail: "1.6 logins per seat a month", also: "2 declined payments" },
+    ]);
+  });
+
+  it("does not send a rescue call to a new customer who is happy", () => {
+    const a = scoreAccount(
+      account({ nps: 8, tenureMonths: 1, logins30: 0, featureAdoptionPct: 0, tickets90: 0 }),
+      DEFAULT_WEIGHTS,
+      DEFAULT_THRESHOLDS,
+    );
+    expect(nextStep(a)).toBe("Restart onboarding with their main users.");
+  });
+});
+
+describe("12-week history", () => {
+  it("ends on today's score and revenue at risk, whatever the weights", () => {
+    const weights = { usage: 10, engagement: 10, billing: 60, support: 10, relationship: 10 };
+    const scored = scoreBook(generateBook(), weights, DEFAULT_THRESHOLDS);
+    for (const a of scored) expect(a.history!.at(-1)).toBe(a.score);
+    const summary = summarize(scored, DEFAULT_THRESHOLDS);
+    expect(summary.trend.at(-1)!.atRiskMrr).toBe(summary.atRiskMrr);
+  });
+
+  it("reports no change for accounts without a history", () => {
+    const scored = scoreBook([account({})], DEFAULT_WEIGHTS, DEFAULT_THRESHOLDS);
+    expect(healthChange(scored[0])).toBeNull();
+    expect(riskChange(summarize(scored, DEFAULT_THRESHOLDS))).toBeNull();
+  });
+});
+
+describe("pointsLost", () => {
+  it("adds up to the gap between a perfect score and the average", () => {
+    const scored = sample();
+    const lost = pointsLost(scored, DEFAULT_WEIGHTS).reduce((s, x) => s + x.points, 0);
+    const average = scored.reduce((s, a) => s + a.score, 0) / scored.length;
+    // Scores are rounded to whole points, so allow for that.
+    expect(Math.abs(100 - average - lost)).toBeLessThan(0.5);
+  });
+});
+
+describe("cleanThresholds", () => {
+  it("keeps the lines in order and at least five points apart", () => {
+    expect(cleanThresholds({ healthy: 7, risk: 40 })).toEqual({ healthy: 45, risk: 40 });
+    expect(cleanThresholds({ healthy: 70, risk: 99 })).toEqual({ healthy: 95, risk: 90 });
+    expect(cleanThresholds({ healthy: NaN, risk: NaN })).toEqual(DEFAULT_THRESHOLDS);
+    expect(cleanThresholds(DEFAULT_THRESHOLDS)).toEqual(DEFAULT_THRESHOLDS);
   });
 });

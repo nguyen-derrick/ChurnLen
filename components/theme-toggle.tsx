@@ -1,17 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Button } from "@/components/ds";
-import { IconMoon, IconSun } from "@/components/ds/icons";
+import { IconMoon, IconSun } from "@/components/bits";
 
 export function ThemeToggle() {
   const [dark, setDark] = useState(false);
-  const [mounted, setMounted] = useState(false);
 
-  useEffect(() => {
-    setDark(document.documentElement.classList.contains("dark"));
-    setMounted(true);
-  }, []);
+  useEffect(() => setDark(document.documentElement.classList.contains("dark")), []);
 
   function toggle() {
     const next = !dark;
@@ -20,20 +15,14 @@ export function ThemeToggle() {
     try {
       localStorage.setItem("theme", next ? "dark" : "light");
     } catch {
-      /* storage unavailable: the toggle still works for this session */
+      /* storage unavailable: the button still works for this visit */
     }
   }
 
+  const label = `Switch to ${dark ? "light" : "dark"} mode`;
   return (
-    <Button
-      variant="ghost"
-      size="sm"
-      onClick={toggle}
-      aria-label={`Switch to ${dark ? "light" : "dark"} mode`}
-      title={`Switch to ${dark ? "light" : "dark"} mode`}
-    >
-      {/* Stable icon until mounted, so SSR and client markup agree. */}
-      {mounted && dark ? <IconMoon size={15} /> : <IconSun size={15} />}
-    </Button>
+    <button type="button" className="s-theme" onClick={toggle} aria-label={label} title={label}>
+      {dark ? <IconSun /> : <IconMoon />}
+    </button>
   );
 }
