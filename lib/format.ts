@@ -18,3 +18,14 @@ export function moneyFull(value: number): string {
 export function plural(n: number, singular: string, pluralForm = `${singular}s`): string {
   return `${n.toLocaleString("en-US")} ${Math.abs(n) === 1 ? singular : pluralForm}`;
 }
+
+const SMALL_WORDS = new Set(["a", "an", "the", "of", "in", "on", "to", "by", "for", "from", "and", "or", "with", "than", "at", "per"]);
+
+/** "Nothing is at risk" becomes "Nothing Is at Risk". Figures and names are left alone. */
+export function titleCase(text: string): string {
+  return text
+    .split(" ")
+    .map((word, i) => (i > 0 && SMALL_WORDS.has(word) ? word : word.replace(/^[a-z]/, (c) => c.toUpperCase())))
+    .join(" ")
+    .replace(/-([a-z])/g, (_, c: string) => `-${c.toUpperCase()}`);
+}

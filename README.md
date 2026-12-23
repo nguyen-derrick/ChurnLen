@@ -42,6 +42,17 @@ the same advice.
 The weights are a starting point based on judgment. With a record of which
 customers really left, they could be set from that evidence instead.
 
+### Checked in Python
+
+[check_scores.py](analysis/check_scores.py) scores the 380 sample accounts again
+with pandas, without the app's code, and gets the same totals, first three
+accounts and top reason.
+
+```bash
+pip install -r analysis/requirements.txt
+python analysis/check_scores.py
+```
+
 ## Importing Accounts
 
 In Salesforce, open an accounts report, choose Export, then Details Only and the

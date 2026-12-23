@@ -238,6 +238,7 @@ export function RiskTrend() {
   if (!hasHistory) return null;
 
   const change = riskChange(summary);
+  const ticks = axisTicks(Math.max(1000, ...trend.map((t) => t.atRiskMrr)));
   const first = trend[0].atRiskMrr;
   const last = trend[trend.length - 1].atRiskMrr;
   const title =
@@ -274,8 +275,8 @@ export function RiskTrend() {
               tickLine={false}
               axisLine={false}
               width={52}
-              ticks={axisTicks(Math.max(1000, ...trend.map((t) => t.atRiskMrr)))}
-              domain={[0, "dataMax"]}
+              ticks={ticks}
+              domain={[0, ticks[ticks.length - 1]]}
               tickFormatter={(v: number) => (v >= 1000 ? `$${v / 1000}k` : `$${v}`)}
             />
             <Tooltip

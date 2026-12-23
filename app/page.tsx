@@ -32,7 +32,11 @@ export default function OverviewPage() {
           ["Score", "Five signals, from logins to payments, add up to one health score."],
           ["Act", "Start with the largest accounts at risk, each with a next step."],
         ]}
-        tools={["Salesforce", "CRM Data", "Churn Risk", "Health Scoring", "Customer Retention"]}
+        skills={[
+          ["Hard Skills", ["Customer Retention", "Churn Risk", "Health Scoring", "CRM Data", "Data Analysis", "Data Visualization", "UX Design", "Accessibility"]],
+          ["Soft Skills", ["Customer Empathy", "Prioritization", "Problem Solving", "Attention to Detail"]],
+          ["Software and Libraries", ["Python", "pandas", "Salesforce", "Next.js", "React", "TypeScript", "Tailwind CSS", "Recharts", "Vitest", "Claude Opus", "Claude Code", "Vercel"]],
+        ]}
       />
     </>
   );

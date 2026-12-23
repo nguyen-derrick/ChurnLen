@@ -1,5 +1,6 @@
 "use client";
 
+import { titleCase } from "@/lib/format";
 import { RiskTrend } from "@/components/charts";
 import { Intro } from "@/components/shell";
 import type { Severity } from "@/lib/insights/engine";
@@ -30,7 +31,7 @@ export function InsightsView() {
           return (
             <li key={i.id} className="s-card flex flex-col lg:last:odd:col-span-2">
               <span className={`${pill} self-start`}>{label}</span>
-              <h2 className="mt-2.5!">{i.title}</h2>
+              <h2 className="mt-2.5!">{titleCase(i.title)}</h2>
               <p className="mb-0 mt-1.5 text-dim">{i.body}</p>
               <dl className="mb-0 mt-3 flex flex-wrap gap-x-7 gap-y-2">
                 {i.evidence.map((e) => (
