@@ -1,39 +1,15 @@
 /**
- * Insight engine — deterministic narrative generation
- * =============================================================================
- * WHAT THIS IS, PLAINLY
+ * Written rules that read the scored accounts and compose short notes.
  *
- * A rule engine that reads the data and writes sentences about it. Given the
- * same input it produces byte-identical output, every time. There is no model,
- * no API call, no sampling, no temperature, and no network.
- *
- * It is NOT labeled "AI" anywhere in the UI, and it should not be described
- * that way. Calling a rule engine "AI-powered" is the kind of claim that
- * collapses the moment somebody opens the source, and the claim is not needed:
- * deterministic generation has real advantages worth stating out loud.
- *
- * WHY THIS INSTEAD OF AN LLM
- *
- *  1. It cannot hallucinate a number. Every figure in every sentence is
- *     computed from the input and carried in `evidence`, so the prose and the
- *     dashboard can never disagree.
- *  2. It is testable. A rule is a pure function, so "does this fire on this
- *     book, and does it say the right thing" is an ordinary unit test. You
- *     cannot unit-test a paragraph from a language model.
- *  3. It is free and instant. No key, no rate limit, no cold start, no bill
- *     that grows with traffic, and it still works in five years with the demo
- *     link in a resume.
- *  4. It respects the privacy architecture. Both apps score data entirely in
- *     the browser; sending that data to an inference endpoint to get a
- *     sentence back would throw that property away for a cosmetic gain.
- *
- * The honest trade-off, stated as plainly as the advantages: an LLM would
- * generalize to findings nobody wrote a rule for, and would phrase things more
- * naturally. This engine only ever finds what it was taught to look for, and
- * its register is fixed. For a bounded domain with a known set of questions,
- * that ceiling is acceptable; for open-ended summarization it would not be.
- * =============================================================================
+ * The same accounts always give the same notes: there is no model, no network
+ * call and no key. A rule is a pure function, so "does this fire here, and
+ * does it say the right thing" is an ordinary unit test. The limit is that it
+ * only finds what somebody wrote a rule for.
  */
+
+import { plural } from "@/lib/format";
+
+export { plural };
 
 /** Ordered worst-to-best. The order is the display order. */
 export type Severity = "critical" | "serious" | "warning" | "info" | "good";
@@ -45,15 +21,6 @@ const SEVERITY_RANK: Record<Severity, number> = {
   info: 3,
   good: 4,
 };
-
-/** Maps a finding's severity to the design system's status tones. */
-export const SEVERITY_TONE = {
-  critical: "critical",
-  serious: "serious",
-  warning: "warning",
-  info: "neutral",
-  good: "good",
-} as const;
 
 /**
  * A number that appears in the prose, carried separately so the UI can show
@@ -74,7 +41,7 @@ export interface Insight {
   /** Two or three sentences, composed from the data. */
   body: string;
   evidence: Evidence[];
-  /** What to actually do. Omitted when the honest answer is "nothing yet". */
+  /** What to actually do. Omitted when there is nothing to do yet. */
   recommendation?: string;
   /**
    * How much of the subject this finding covers — share of MRR, share of
@@ -86,7 +53,7 @@ export interface Insight {
 
 export interface Rule<TInput> {
   id: string;
-  /** Short note on what this rule looks for. Shown in the method disclosure. */
+  /** Short note on what this rule looks for. */
   describes: string;
   /** Returns null when the rule does not fire — the common case. */
   evaluate: (input: TInput) => Omit<Insight, "id"> | null;
@@ -137,12 +104,6 @@ export function runRules<TInput>(
    double spaces, a stray comma before a period.
    =========================================================================== */
 
-/** "1 account" / "4 accounts" */
-export function plural(n: number, singular: string, pluralForm?: string): string {
-  const word = Math.abs(n) === 1 ? singular : (pluralForm ?? `${singular}s`);
-  return `${n.toLocaleString("en-US")} ${word}`;
-}
-
 /** "is" / "are", agreeing with a count. */
 export function verb(n: number, singular = "is", pluralForm = "are"): string {
   return Math.abs(n) === 1 ? singular : pluralForm;
@@ -156,20 +117,6 @@ export function list(items: string[], conjunction = "and"): string {
   return `${items.slice(0, -1).join(", ")} ${conjunction} ${items[items.length - 1]}`;
 }
 
-/**
- * Turns a ratio into the hedge an analyst would actually use, so the prose
- * does not claim more precision than a share of a small book supports.
- */
-export function qualifier(share: number): string {
-  if (share >= 0.995) return "all";
-  if (share >= 0.85) return "almost all";
-  if (share >= 0.66) return "most";
-  if (share >= 0.45) return "nearly half";
-  if (share >= 0.25) return "a quarter";
-  if (share >= 0.1) return "a tenth";
-  return "a small share";
-}
-
 /** Collapses the whitespace and punctuation seams left by template assembly. */
 export function sentence(...parts: (string | false | null | undefined)[]): string {
   return parts
@@ -179,31 +126,4 @@ export function sentence(...parts: (string | false | null | undefined)[]): strin
     .replace(/\s+([.,;:!?])/g, "$1")
     .replace(/([.,;:!?]){2,}/g, "$1")
     .trim();
-}
-
-/* ===========================================================================
-   Method disclosure
-   =========================================================================== */
-
-/**
- * Produces the text behind the "How these are generated" disclosure. Built
- * from the rule registry itself, so it cannot drift out of date when a rule is
- * added or removed.
- */
-export function describeMethod<TInput>(rules: Rule<TInput>[]): {
-  summary: string;
-  checks: { id: string; describes: string }[];
-} {
-  return {
-    summary: sentence(
-      `These findings come from ${plural(rules.length, "deterministic check")}`,
-      "run against the current data — not from a language model.",
-      "Each one is a pure function, so the same data always produces the same",
-      "sentences, and every figure quoted below is computed from the data",
-      "rather than written by hand.",
-    ),
-    checks: [...rules]
-      .sort((a, b) => a.id.localeCompare(b.id))
-      .map((r) => ({ id: r.id, describes: r.describes })),
-  };
 }

@@ -1,4 +1,6 @@
+import { plural } from "./format";
 import {
+  DEFAULT_WEIGHTS,
   FACTORS,
   type Account,
   type Bucket,
@@ -11,10 +13,8 @@ import {
 
 /**
  * Transparent weighted scoring. Every factor maps to a 0-100 subscore with a
- * visible formula; the final score is the weight-normalized blend. No model
- * file, no black box — a CS lead should be able to re-derive any score with
- * a calculator, because that is what makes the number arguable and therefore
- * trusted.
+ * visible formula; the final score is the weight-normalized blend, so any
+ * score can be worked out again with a calculator.
  */
 
 const clamp = (x: number, lo = 0, hi = 100) => Math.min(hi, Math.max(lo, x));
@@ -43,13 +43,13 @@ export function billingScore(a: Account): number {
   return table[Math.min(a.paymentFailures, 3)];
 }
 
-/** Ticket volume normalized by seats: 1 ticket per 2 seats per quarter is neutral. */
+/** Ticket volume normalized by seats: about 1 ticket per 3 seats per quarter scores 50. */
 export function supportScore(a: Account): number {
   const rate = a.seats > 0 ? a.tickets90 / a.seats : a.tickets90;
   return Math.round(clamp(100 - rate * 160));
 }
 
-/** Days since last QBR: full credit under 45 days, zero by 240. */
+/** Days since the last account review: full credit up to 45 days, zero by 240. */
 export function relationshipScore(a: Account): number {
   if (a.lastQbrDays <= 45) return 100;
   return Math.round(clamp(100 - ((a.lastQbrDays - 45) * 100) / 195));
@@ -69,11 +69,13 @@ export function subscores(a: Account): Record<FactorId, number> {
 // Composite score, buckets, drivers
 // ---------------------------------------------------------------------------
 
+const sumWeights = (weights: Weights) => Object.values(weights).reduce((s, w) => s + w, 0);
+
 export function compositeScore(
   subs: Record<FactorId, number>,
   weights: Weights
 ): number {
-  const totalWeight = Object.values(weights).reduce((s, w) => s + w, 0);
+  const totalWeight = sumWeights(weights);
   if (totalWeight <= 0) return 0;
   let acc = 0;
   for (const f of FACTORS) acc += subs[f.id] * weights[f.id];
@@ -86,44 +88,76 @@ export function bucketFor(score: number, t: Thresholds): Bucket {
   return "Watch";
 }
 
+/** One plain fragment per signal, with the figure behind it. */
 function driverText(a: Account, factor: FactorId, sub: number): string {
   switch (factor) {
     case "usage": {
       const perSeat = a.seats > 0 ? (a.logins30 / a.seats).toFixed(1) : "0";
-      return sub < 55
-        ? `Usage is thin: ${perSeat} logins/seat in 30 days, ${a.featureAdoptionPct}% feature adoption`
-        : `Usage holding up: ${perSeat} logins/seat, ${a.featureAdoptionPct}% adoption`;
+      const adoption = Math.round(a.featureAdoptionPct);
+      return `${sub < 55 ? "Low product use" : "Room for more use"}: ${perSeat} logins per seat in 30 days, ${adoption}% of features used`;
     }
     case "engagement":
       return a.nps <= 6
-        ? `NPS ${a.nps} — ${a.nps <= 4 ? "detractor" : "passive"} at ${a.tenureMonths} months tenure`
-        : `NPS ${a.nps} with ${a.tenureMonths} months tenure`;
+        ? `Unhappy in the last survey: ${a.nps} out of 10`
+        : `Survey score ${a.nps} out of 10, customer for ${plural(a.tenureMonths, "month")}`;
     case "billing":
       return a.paymentFailures > 0
-        ? `${a.paymentFailures} payment failure${a.paymentFailures > 1 ? "s" : ""} in the last 90 days`
-        : `Billing clean for 90 days`;
+        ? `${plural(a.paymentFailures, "declined payment")} in the last 90 days`
+        : "No declined payments in 90 days";
     case "support":
       return a.tickets90 > 0
-        ? `${a.tickets90} support tickets in 90 days across ${a.seats} seats`
-        : `No support tickets in 90 days`;
+        ? `${plural(a.tickets90, "support ticket")} in 90 days across ${plural(a.seats, "seat")}`
+        : "No support tickets in 90 days";
     case "relationship":
       return a.lastQbrDays > 45
-        ? `No QBR in ${a.lastQbrDays} days`
-        : `QBR ${a.lastQbrDays} days ago`;
+        ? `No account review in ${a.lastQbrDays} days`
+        : `Account review ${plural(a.lastQbrDays, "day")} ago`;
   }
 }
 
+/** The two costliest signals in a few words each, for a row that must be read fast. */
+export function shortReasons(a: ScoredAccount): { title: string; detail: string; also: string | null } {
+  const brief = (factor: FactorId): { title: string; detail: string } => {
+    switch (factor) {
+      case "usage":
+        return {
+          title: a.subscores.usage < 55 ? "Low product use" : "Room for more use",
+          detail: `${(a.seats > 0 ? a.logins30 / a.seats : 0).toFixed(1)} logins per seat a month`,
+        };
+      case "engagement":
+        return a.nps <= 6
+          ? { title: "Unhappy customer", detail: `Survey score ${a.nps} out of 10` }
+          : { title: "New customer", detail: `Joined ${plural(a.tenureMonths, "month")} ago` };
+      case "billing":
+        return { title: "Declined payments", detail: `${a.paymentFailures} in the last 90 days` };
+      case "support":
+        return { title: "Many support tickets", detail: `${a.tickets90} in the last 90 days` };
+      case "relationship":
+        return { title: "Overdue account review", detail: `Last one ${a.lastQbrDays} days ago` };
+    }
+  };
+  const also: Record<FactorId, string> = {
+    usage: a.subscores.usage < 55 ? "low product use" : "room for more use",
+    engagement: a.nps <= 6 ? `survey score ${a.nps} out of 10` : "a new customer",
+    billing: plural(a.paymentFailures, "declined payment"),
+    support: plural(a.tickets90, "support ticket"),
+    relationship: `no review in ${a.lastQbrDays} days`,
+  };
+  const [first, second] = a.drivers.filter((d) => d.penalty >= 1);
+  if (!first) return { title: "No single cause", detail: "", also: null };
+  return { ...brief(first.factor), also: second ? also[second.factor] : null };
+}
+
 /**
- * Top 3 drivers = the factors costing the most weighted points right now.
- * Penalty is in points of final score, so "billing −18.4" reads directly as
- * "fixing billing buys back up to 18 points".
+ * Top 3 drivers = the signals costing the most weighted points right now.
+ * Penalty is in points of final score.
  */
 export function drivers(
   a: Account,
   subs: Record<FactorId, number>,
   weights: Weights
 ): Driver[] {
-  const totalWeight = Object.values(weights).reduce((s, w) => s + w, 0) || 1;
+  const totalWeight = sumWeights(weights) || 1;
   return FACTORS.map((f) => {
     const penalty = ((100 - subs[f.id]) * weights[f.id]) / totalWeight;
     return {
@@ -145,8 +179,12 @@ export function scoreAccount(
 ): ScoredAccount {
   const subs = subscores(a);
   const score = compositeScore(subs, weights);
+  // Histories are stored under the default weights. Moving them by the same
+  // amount as today's score keeps the last week equal to the score on screen.
+  const shift = score - compositeScore(subs, DEFAULT_WEIGHTS);
   return {
     ...a,
+    history: a.history?.map((s) => clamp(s + shift)),
     score,
     bucket: bucketFor(score, thresholds),
     subscores: subs,
@@ -163,34 +201,17 @@ export function scoreBook(
 }
 
 // ---------------------------------------------------------------------------
-// Book-level aggregates
+// Totals across all accounts
 // ---------------------------------------------------------------------------
 
 export interface BookSummary {
   totalMrr: number;
   atRiskMrr: number;
-  watchMrr: number;
   counts: Record<Bucket, number>;
-  /** 12 weekly points of MRR sitting under the risk threshold, oldest first */
+  /** Whether any account has a weekly history. Imported files do not. */
+  hasHistory: boolean;
+  /** 12 weekly points of revenue sitting under the risk line, oldest first */
   trend: { week: string; atRiskMrr: number }[];
-  /**
-   * Score histogram in 10-point bins.
-   *
-   * `total` is what the chart draws. The per-bucket counts are kept for the
-   * table view only: coloring the bars by bucket would encode the x-axis a
-   * second time, since the bucket is derived from the score the axis already
-   * shows - and it would do it with the one hue pair (green/red) that is
-   * indistinguishable under red/green color blindness. The chart marks the
-   * thresholds instead, which are adjustable and therefore worth seeing.
-   */
-  histogram: {
-    bin: string;
-    from: number;
-    total: number;
-    Healthy: number;
-    Watch: number;
-    "At Risk": number;
-  }[];
 }
 
 export function summarize(
@@ -200,13 +221,11 @@ export function summarize(
   const counts: Record<Bucket, number> = { Healthy: 0, Watch: 0, "At Risk": 0 };
   let totalMrr = 0;
   let atRiskMrr = 0;
-  let watchMrr = 0;
 
   for (const a of scored) {
     counts[a.bucket]++;
     totalMrr += a.mrr;
     if (a.bucket === "At Risk") atRiskMrr += a.mrr;
-    if (a.bucket === "Watch") watchMrr += a.mrr;
   }
 
   const weeks = 12;
@@ -214,48 +233,97 @@ export function summarize(
   for (let w = 0; w < weeks; w++) {
     let sum = 0;
     for (const a of scored) {
-      const hist = a.history;
-      const s = hist && hist.length === weeks ? hist[w] : a.score;
+      const s = a.history?.length === weeks ? a.history[w] : a.score;
       if (s < thresholds.risk) sum += a.mrr;
     }
-    trend.push({ week: w === weeks - 1 ? "now" : `-${weeks - 1 - w}w`, atRiskMrr: sum });
+    trend.push({ week: w === weeks - 1 ? "Now" : `Week ${w + 1}`, atRiskMrr: sum });
   }
 
-  const histogram: BookSummary["histogram"] = [];
-  for (let from = 0; from < 100; from += 10) {
-    const inBin = scored.filter((a) => a.score >= from && (from === 90 ? a.score <= 100 : a.score < from + 10));
-    histogram.push({
-      bin: `${from}`,
-      from,
-      total: inBin.length,
-      Healthy: inBin.filter((a) => a.bucket === "Healthy").length,
-      Watch: inBin.filter((a) => a.bucket === "Watch").length,
-      "At Risk": inBin.filter((a) => a.bucket === "At Risk").length,
-    });
-  }
+  const hasHistory = scored.some((a) => a.history?.length === weeks);
+  return { totalMrr, atRiskMrr, counts, hasHistory, trend };
+}
 
-  return { totalMrr, atRiskMrr, watchMrr, counts, trend, histogram };
+/** Change in revenue at risk over the 12 weeks, or null when it is unknown. */
+export function riskChange(summary: BookSummary): number | null {
+  const first = summary.trend[0]?.atRiskMrr ?? 0;
+  if (!summary.hasHistory || first <= 0) return null;
+  return ((summary.trend[summary.trend.length - 1].atRiskMrr - first) / first) * 100;
+}
+
+/** Average health points each signal is costing a group of accounts. */
+export function pointsLost(
+  accounts: ScoredAccount[],
+  weights: Weights
+): { factor: FactorId; label: string; points: number }[] {
+  const totalWeight = sumWeights(weights);
+  if (accounts.length === 0 || totalWeight <= 0) return [];
+  return FACTORS.map((f) => ({
+    factor: f.id,
+    label: f.label,
+    points:
+      accounts.reduce((s, a) => s + (100 - a.subscores[f.id]) * weights[f.id], 0) /
+      totalWeight /
+      accounts.length,
+  })).sort((x, y) => y.points - x.points);
 }
 
 // ---------------------------------------------------------------------------
-// Playbooks (one obvious next action per bucket, specialized by top driver)
+// Who to save first, and what to do
 // ---------------------------------------------------------------------------
 
-export function playbook(a: ScoredAccount): string {
-  if (a.bucket === "Healthy") return "No intervention needed. Candidate for expansion or reference call.";
-  const top = a.drivers[0]?.factor;
-  switch (top) {
-    case "billing":
-      return "Billing outreach today: fix the payment method before the next cycle, then confirm in writing.";
-    case "relationship":
-      return "Book a QBR this week; bring a usage recap and one unshipped-value item to re-anchor the renewal.";
-    case "usage":
-      return "Run an adoption play: identify the blocked workflow, schedule enablement with the power user.";
-    case "support":
-      return "Escalation review: read the last 5 tickets, call the account owner with a remediation plan.";
-    case "engagement":
-      return "Exec sponsor touch: detractor NPS needs a listening call from someone senior, not a survey follow-up.";
-    default:
-      return "Review account with the CSM this week.";
+/** At-risk accounts, largest monthly revenue first: the order to work in. */
+export function saveFirst(scored: ScoredAccount[], limit = Infinity): ScoredAccount[] {
+  return scored
+    .filter((a) => a.bucket === "At Risk")
+    .sort((a, b) => b.mrr - a.mrr)
+    .slice(0, limit);
+}
+
+export interface HealthChange {
+  from: number;
+  to: number;
+  pct: number;
+}
+
+/** Change in health over the 12 weeks, or null when there is no history. */
+export function healthChange(a: Pick<ScoredAccount, "history">): HealthChange | null {
+  const h = a.history;
+  if (!h || h.length < 2 || h[0] <= 0) return null;
+  const from = h[0];
+  const to = h[h.length - 1];
+  return { from, to, pct: ((to - from) / from) * 100 };
+}
+
+/**
+ * The next step, written from the account's own two costliest signals. The
+ * quickest fix goes first (a card, a call), then the one that takes longer.
+ */
+export function nextStep(a: ScoredAccount): string {
+  if (a.bucket === "Healthy") {
+    return "Nothing to fix. Ask about adding seats or giving a reference.";
   }
+
+  const act: Record<FactorId, { order: number; text: string }> = {
+    billing: { order: 0, text: `fix the declined payment${a.paymentFailures === 1 ? "" : "s"}` },
+    support: { order: 1, text: "call with a plan for their open tickets" },
+    engagement: { order: 2, text: "have a senior person call to hear what is wrong" },
+    relationship: { order: 3, text: "book an account review this week" },
+    usage: {
+      order: 4,
+      text:
+        a.tenureMonths < 12
+          ? "restart onboarding with their main users"
+          : "train their team on unused features",
+    },
+  };
+  const steps = a.drivers
+    .slice(0, 2)
+    // Satisfaction also counts tenure: a new, happy customer needs no rescue call.
+    .filter((d) => d.penalty > 0 && (d.factor !== "engagement" || a.nps <= 6))
+    .map((d) => act[d.factor])
+    .sort((x, y) => x.order - y.order)
+    .map((s) => s.text);
+  if (steps.length === 0) return "Check in with the account this week.";
+  const joined = steps.join(", then ");
+  return `${joined[0].toUpperCase()}${joined.slice(1)}.`;
 }

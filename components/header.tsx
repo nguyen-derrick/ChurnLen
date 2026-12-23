@@ -2,58 +2,28 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ThemeToggle } from "./theme-toggle";
-import { useLens } from "@/lib/store";
-import { Tag } from "@/components/ds";
+import { IconLens } from "@/components/bits";
+import { AppHeader } from "@/components/shell";
+import { ThemeToggle } from "@/components/theme-toggle";
 
 const LINKS = [
   { href: "/", label: "Overview" },
   { href: "/accounts", label: "Accounts" },
-  { href: "/settings", label: "Settings" },
+  { href: "/insights", label: "Insights" },
+  { href: "/settings", label: "Scoring" },
 ];
 
 export function Header() {
   const pathname = usePathname();
-  const { source, scored } = useLens();
-
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-plane/85 backdrop-blur">
-      <div className="mx-auto flex w-full max-w-[1180px] flex-wrap items-center justify-between gap-3 px-4 py-2.5 md:px-8">
-        <div className="flex min-w-0 items-center gap-3">
-          <Link href="/" className="flex items-baseline gap-1.5">
-            <span className="text-md font-semibold tracking-[-0.02em] text-ink-1">
-              Churn<span className="text-accent-ink">Lens</span>
-            </span>
+    <AppHeader name="ChurnLens" home={<Link href="/">ChurnLens</Link>} icon={<IconLens />} theme={<ThemeToggle />}>
+      <nav className="s-nav" aria-label="Pages">
+        {LINKS.map(({ href, label }) => (
+          <Link key={href} href={href} aria-current={pathname === href ? "page" : undefined}>
+            {label}
           </Link>
-          <Tag>
-            {source.kind === "csv" ? source.label : "synthetic book"} ·{" "}
-            {scored.length} accounts
-          </Tag>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <nav aria-label="Sections" className="flex items-center gap-0.5">
-            {LINKS.map((link) => {
-              const active = pathname === link.href;
-              return (
-                <Link
-                  key={link.href}
-                  href={link.href}
-                  aria-current={active ? "page" : undefined}
-                  className={`rounded-md px-2.5 py-1.5 text-sm font-medium transition-colors ${
-                    active
-                      ? "bg-surface-1 text-ink-1 shadow-e1"
-                      : "text-ink-2 hover:bg-surface-1 hover:text-ink-1"
-                  }`}
-                >
-                  {link.label}
-                </Link>
-              );
-            })}
-          </nav>
-          <ThemeToggle />
-        </div>
-      </div>
-    </header>
+        ))}
+      </nav>
+    </AppHeader>
   );
 }

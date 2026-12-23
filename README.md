@@ -1,155 +1,75 @@
 # ChurnLens
 
-Churn-risk scoring for a SaaS book of business. Load a book — synthetic or your
-own CSV — score every account with a model you can read in full, and see who is
-at risk, why, and who is worth saving first.
+Customer health dashboard that finds the accounts most likely to leave, explains
+why and suggests the next step. By [Derrick Nguyen](https://derricknguyen.vercel.app/).
 
-Three pages:
+It opens on **Save These First**: the at-risk accounts with the most monthly
+revenue, each with a health score, a 12-week line, the main reason and what to
+do next. The app starts with 380 made-up sample accounts.
 
-- **Overview** — MRR at risk as the headline figure, bucket counts, the score
-  distribution with the live thresholds drawn on it, a 12-week at-risk MRR
-  trend, a generated written brief on the book, and the largest at-risk accounts
-- **Accounts** — a sortable, filterable table; any row opens a breakdown with
-  the top three drivers, a subscore profile, the underlying fields, and a
-  suggested play
-- **Settings** — weight sliders and bucket thresholds with live rescoring,
-  regenerate, CSV upload and download, clear stored data
+## Pages
 
-## Privacy by architecture
+- **Overview**: who to save first, a map of every account by health and revenue,
+  the top reasons, and the start of the account list
+- **Accounts**: every account, with search, filters, sorting and a download of
+  the at-risk list. Select one for its full breakdown.
+- **Insights**: the 12-week trend in revenue at risk, and short notes on what
+  stands out
+- **Scoring**: sliders for how much each signal counts and where at risk begins.
+  Every account is scored again as they move.
+- **Import Accounts**: upload a Salesforce report export or another CSV file
 
-Everything runs in the browser, in TypeScript: no backend, no API keys, no
-telemetry. An uploaded CSV is parsed, scored and rendered on the page, and the
-only copy outside it is in that browser's `localStorage`, which one button
-clears. That is what makes it safe to point at a real book of business without a
-security review first.
+## How the Score Works
 
-## How the model works
+Five signals each score 0 to 100. Their weighted average is the health score.
 
-Five factors, each mapped to a 0–100 subscore by a formula you can read in
-[lib/score.ts](lib/score.ts):
-
-| Factor | Default weight | Subscore |
+| Signal | Default weight | How it is scored |
 | --- | --- | --- |
-| Usage | 30% | Logins per seat per 30d (8/seat = full credit), blended 55/45 with feature adoption % |
-| Engagement | 20% | NPS (0–10) blended 70/30 with tenure (24 mo = full cushion) |
-| Billing health | 20% | Payment failures in 90d: 0→100, 1→55, 2→25, 3+→8 |
-| Support signals | 15% | Tickets per seat per quarter, neutral at ~1 per 2 seats |
-| Relationship recency | 15% | Days since the last QBR: full credit ≤45d, zero by 240d |
+| Product Use | 30% | 55% logins per seat in 30 days (8 is full marks), 45% share of features used |
+| Satisfaction | 20% | 70% latest survey score out of 10, 30% time as a customer (24 months is full marks) |
+| Payments | 20% | Declined payments in 90 days: none is 100, one is 55, two is 25, three or more is 8 |
+| Support Tickets | 15% | Tickets per seat in 90 days. None is 100, about one for every three seats is 50. |
+| Account Reviews | 15% | Days since the last review: 45 or fewer is 100, 240 or more is 0 |
 
-The score is a weight-normalized blend, bucketed **Healthy (70+) / Watch (40–69)
-/ At Risk (<40)**. Weights and thresholds are editable with live rescoring; if
-the weights do not sum to 100 they are normalized at scoring time, so only their
-relative sizes matter.
+70 and up is Healthy, 40 to 69 is Watch, and below 40 is At Risk. At-risk
+accounts are ranked by monthly revenue.
 
-**Drivers.** Each account's top three drivers are the factors costing it the
-most *weighted* points right now, phrased with the underlying stat ("No QBR in
-210 days", "2 payment failures in the last 90 days", "−12.4 pts"). Because a
-driver's penalty is defined as the weighted points that factor is losing,
-"fixing the top driver" recovers exactly that many points — no modeling
-assumption is involved in that claim.
+The reasons are the signals costing an account the most points. The next step
+and the notes come from written rules in [lib/score.ts](lib/score.ts) and
+[lib/insights/rules.ts](lib/insights/rules.ts), so the same accounts always give
+the same advice.
 
-## Why weighted scoring instead of a trained model
+The weights are a starting point based on judgment. With a record of which
+customers really left, they could be set from that evidence instead.
 
-Because the consumer is a CS team, not a model registry.
+## Importing Accounts
 
-1. **Explainability is the product.** "You are at 34 because logins collapsed
-   and the card failed twice" survives contact with an account exec. A SHAP plot
-   does not.
-2. **The intervention needs the driver, not the probability.** The right play
-   changes depending on *which* factor is dragging — billing outreach, a QBR,
-   enablement. A transparent decomposition gives you that for free; a single
-   churn probability does not.
-3. **N is small and the labels are murky.** A few hundred accounts with a
-   disputed definition of churn is exactly where a trained model overfits and
-   loses trust in its first pipeline review. A weighted model is arguable in a
-   meeting, tunable in Settings, and wrong in ways everyone can see.
+In Salesforce, open an accounts report, choose Export, then Details Only and the
+.csv format. ChurnLens reads the usual column names, custom fields such as
+`MRR__c`, currency codes, and the total lines Salesforce adds at the bottom.
 
-The honest trade-off: **the weights encode opinion, not evidence.** Once there
-are a few hundred labeled churn events, fit a logistic regression offline,
-compare its coefficients against these weights, and move the sliders. The
-dashboard does not change; only the numbers in Settings do.
-
-## The written brief is rule-based, not a language model
-
-The Overview page writes a short brief on the book — what is concentrated where,
-which factor is the book-wide drag, how much is recoverable, whether the trend
-is deteriorating. It is labeled **Rule-based** in the UI and it is not an LLM.
-
-It is a registry of pure functions in [lib/insights/rules.ts](lib/insights/rules.ts)
-run by a tiny engine in [lib/insights/engine.ts](lib/insights/engine.ts). Each
-rule either returns a finding or returns `null`, and every finding carries the
-figures it quotes as `evidence`, rendered beside the prose. The design
-properties that follow from that:
-
-- **It cannot hallucinate a number.** Every figure in a sentence is also in that
-  finding's receipts, and the test suite asserts the pair exists.
-- **It is reproducible.** The same book produces the same findings in the same
-  order, every time, with no key and no per-request cost.
-- **It can say nothing.** A rule with nothing to report returns `null` rather
-  than padding. A brief that always has five bullet points is decoration.
-- **Two of the rules criticize the configuration, not the data.**
-  `weight-concentration` fires when the weights have collapsed onto one factor,
-  so the composite is a relabeling of a single input; `threshold-sanity` fires
-  when the thresholds leave no usable Watch band, flag most of the book, or
-  make an alert that can never fire. A scoring tool that only ever comments on
-  the data lets a user quietly tune their way to good news.
-
-What this approach cannot do is answer a free-form question about the book, or
-notice a pattern nobody wrote a rule for. That is the real trade, and an LLM
-would be the right tool for a question box. For a dashboard brief that has to be
-correct every time, auditable, and free to run, rules win.
-
-## Design system
-
-`app/tokens.css`, `lib/design/viz.ts` and `components/ds/` are a small design
-system shared byte-for-byte with a sibling app, differing only in the accent
-hue (ChurnLens is violet; the accent is deliberately *not* in the green/amber/red
-family the status colors occupy, so a brand color can never be mistaken for a
-health signal). Charts draw from a categorical palette validated for
-colour-vision deficiency, and every chart has a table view behind a toggle.
-
-One decision worth calling out, because it is the kind of thing that looks like
-a downgrade until you ask why: **the score histogram is a single hue.** An
-earlier version coloured each bar by its bucket. That encodes the x-axis a
-second time — the bucket is *derived* from the score the axis already shows —
-and it does so using the one hue pair (green against red) that red/green colour
-blindness cannot separate. The thresholds are the part a reader cannot otherwise
-see, and they move when the sliders in Settings move, so the chart draws those
-instead.
-
-## Synthetic data
-
-The generator ([lib/generate.ts](lib/generate.ts)) draws each account from a
-latent health variable, so the risk factors correlate the way they do in a real
-book: the account that stopped logging in is also the one with failing payments
-and a stale QBR. That correlation is asserted in the test suite rather than
-assumed. Seeded and deterministic; "Regenerate" draws a new seed.
-
-## CSV schema
+Only the account name and monthly revenue are required. The columns it reads:
 
 ```
-name,tier,mrr,seats,tenure_months,logins_30d,tickets_90d,nps,last_qbr_days,payment_failures,feature_adoption_pct
+name, tier, mrr, seats, tenure_months, logins_30d, tickets_90d, nps,
+last_qbr_days, payment_failures, feature_adoption_pct
 ```
 
-Only `name` and `mrr` are required. Missing columns get **neutral defaults
-rather than zeros**, so a partial export does not score every account as a
-disaster. Header aliases from common CRM exports are recognized (account, plan,
-licenses, logins, days_since_qbr, …), and currency symbols and `%` are stripped.
-Download a sample from Settings to see the exact shape.
+Missing columns and empty cells get a typical value, and missing payments or
+tickets count as none. An imported file is one moment in time, so no 12-week
+change is shown for it.
 
-## Run it
+Files are read in the browser and never uploaded. Accounts and settings are
+saved in that browser only, and Clear Saved Data removes them.
+
+## Run It
 
 ```bash
 npm install
-npm run dev     # http://localhost:3000 — opens on a fully scored book, no empty state
-npm test        # 54 tests
+npm run dev     # http://localhost:3000
+npm test
 npm run build
 ```
 
-The suite covers subscore bounds and edge cases, bucket boundaries, driver
-ordering, the generator's factor correlations, and the rule engine: that each
-rule fires on its condition and stays silent otherwise, that findings are
-ordered by severity, that every finding carries evidence, and that one rule
-throwing cannot blank the page.
-
-Deploy: push to GitHub, import in Vercel. No environment variables.
+Built with Next.js, TypeScript, Recharts and Tailwind CSS. No environment
+variables are needed.

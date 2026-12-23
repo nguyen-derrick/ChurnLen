@@ -1,29 +1,469 @@
 @import "tailwindcss";
-@import "./tokens.css";
+@import "./shell.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* ----------------------------------------------------------------------------
-   ChurnLens accent: VIOLET.
-   Deliberately not green. Healthy/Watch/At Risk already own the status greens,
-   ambers and reds, and an accent in the same family would let a brand color
-   impersonate a risk state. Violet collides with none of the status hues.
-   --------------------------------------------------------------------------- */
+/* ChurnLens rose. Neutrals and status colours come from shell.css. */
 :root {
-  --accent: #5b3cd4;        /* 6.90:1 on white */
-  --accent-ink: #5b3cd4;
-  --accent-wash: #f1eefc;
-  --accent-ring: rgba(106, 76, 226, 0.35);
+  color-scheme: light;
+  --brand: #be123c;
+  --brand-soft: #fff0f1;
+  --grid: #efeae2;
+  --dot: #bdb4a5; /* accounts that are not at risk, on the map */
+  --track: #ece6dc;
 }
-
 .dark {
-  --accent: #9887ef;
-  --accent-ink: #a897f2;    /* 7.22:1 on #14161b */
-  --accent-wash: #1e1a33;
-  --accent-ring: rgba(152, 135, 239, 0.4);
+  color-scheme: dark;
+  --brand: #fb7f95;
+  --brand-soft: #321a1f;
+  --on-brand: #26090f;
+  --grid: #2b2620;
+  --dot: #6d6355;
+  --track: #38312a;
 }
 
-@theme {
+@theme inline {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", monospace;
+  --color-page: var(--s-bg);
+  --color-panel: var(--s-panel);
+  --color-well: var(--s-well);
+  --color-edge: var(--s-edge);
+  --color-edge-2: var(--s-edge-2);
+  --color-ink: var(--s-ink);
+  --color-dim: var(--s-dim);
+  --color-faint: var(--s-faint);
+  --color-brand: var(--brand);
+  --color-brand-soft: var(--brand-soft);
+  --color-good: var(--s-good);
+  --color-bad: var(--s-bad);
+}
+
+body {
+  background: var(--s-bg);
+  color: var(--s-ink);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+button,
+summary,
+label:has(input),
+select {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+main h2 {
+  text-wrap: balance;
+}
+main p {
+  text-wrap: pretty;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Form fields ------------------------------------------------------------- */
+.field {
+  height: 42px;
+  border: 1px solid var(--s-edge-2);
+  border-radius: 11px;
+  background: var(--s-panel);
+  color: var(--s-ink);
+  padding: 0 12px;
+  font-size: 15px;
+}
+.field::placeholder {
+  color: var(--s-faint);
+}
+
+/* Choice of one: status filter -------------------------------------------- */
+.choice {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--s-edge);
+  border-radius: 12px;
+  background: var(--s-well);
+}
+.choice button {
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--s-dim);
+  white-space: nowrap;
+}
+.choice button:hover {
+  color: var(--s-ink);
+}
+.choice [aria-pressed="true"] {
+  background: var(--s-panel);
+  color: var(--s-ink);
+  box-shadow: var(--s-shadow);
+}
+.dark .choice [aria-pressed="true"] {
+  background: var(--s-edge-2);
+}
+.choice span {
+  color: var(--s-dim);
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px) {
+  .choice {
+    width: 100%;
+  }
+  .choice button {
+    flex: 1;
+    padding: 2px 4px;
+    line-height: 1.25;
+  }
+  .choice span {
+    display: block;
+    font-size: 13px;
+  }
+}
+
+/* Save These First: the one main picture ----------------------------------- */
+.save {
+  background: var(--brand-soft);
+  border: 1px solid color-mix(in srgb, var(--brand) 16%, var(--s-edge));
+  border-radius: 20px;
+  padding: 20px;
+}
+.save-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px 32px;
+  padding: 0 4px 16px;
+}
+.save-top h2 {
+  margin: 0;
+  font-size: 24px;
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--brand);
+}
+.save-top p {
+  margin: 4px 0 0;
+  color: var(--s-ink);
+}
+.save-total {
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  gap: 2px 14px;
+}
+.save-total strong {
+  font-size: 42px;
+  line-height: 1;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+}
+.save-total small {
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--s-dim);
+}
+.save-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  background: var(--s-panel);
+  border: 1px solid var(--s-edge);
+  border-radius: 16px;
+  box-shadow: var(--s-shadow);
+  overflow: hidden;
+}
+.save-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 56px 1fr auto;
+  grid-template-areas: "ring acct chg" "line line line" "why why why" "next next next" "go go go";
+  gap: 10px 14px;
+  align-items: center;
+  padding: 14px 16px;
+  transition: background 0.15s;
+}
+.save-row + .save-row {
+  border-top: 1px solid var(--s-edge);
+}
+.save-row:hover {
+  background: color-mix(in srgb, var(--brand-soft) 45%, var(--s-panel));
+}
+.save-row b {
+  display: block;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.save-row .cap {
+  display: block;
+  font-size: 13px;
+  color: var(--s-dim);
+}
+/* The button covers the row, so the whole row opens the details. */
+.save-row .open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.save-foot {
+  margin: 12px 4px 0;
+  font-size: 14px;
+  color: var(--s-dim);
+}
+.save-head {
+  display: none;
+}
+@media (max-width: 640px) {
+  .save {
+    padding: 16px 10px;
+  }
+  .save-row .health {
+    height: 40px;
+  }
+}
+@media (min-width: 641px) and (max-width: 999px) {
+  .save-row {
+    grid-template-columns: 56px 1fr 1fr auto;
+    grid-template-areas: "ring acct line chg" ". why next go";
+    column-gap: 20px;
+  }
+}
+@media (min-width: 1000px) {
+  .save-head,
+  .save-row {
+    grid-template-columns: 56px 148px minmax(150px, 1fr) 86px minmax(170px, 1.05fr) minmax(190px, 1.2fr) auto;
+    grid-template-areas: "ring acct line chg why next go";
+    column-gap: 20px;
+  }
+  .save-head {
+    display: grid;
+    padding: 9px 20px;
+    border-bottom: 1px solid var(--s-edge);
+    font-size: 13px;
+    font-weight: 550;
+    color: var(--s-dim);
+  }
+  .save-row {
+    padding: 13px 20px;
+    min-height: 88px;
+  }
+  .save-row .why .cap,
+  .save-row .next .cap {
+    display: none;
+  }
+}
+
+/* Health over 12 weeks. Red fill is time spent under the at-risk line. ------ */
+.health {
+  position: relative;
+  display: block;
+  height: 58px;
+}
+.health svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  animation: reveal 0.9s cubic-bezier(0.3, 0, 0.2, 1) both;
+}
+.health i {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  margin: -5px;
+  border-radius: 50%;
+  background: var(--brand);
+  box-shadow: 0 0 0 2.5px var(--s-panel);
+  animation: land 0.25s 0.8s ease-out both;
+}
+@keyframes reveal {
+  from {
+    clip-path: inset(-10px 100% -10px 0);
+  }
+  to {
+    clip-path: inset(-10px 0 -10px 0);
+  }
+}
+@keyframes land {
+  from {
+    transform: scale(0);
+  }
+}
+
+/* Tables ------------------------------------------------------------------- */
+.accounts {
+  width: 100%;
+  border-collapse: collapse;
+}
+.accounts th,
+.accounts td {
+  padding: 6px 12px;
+  text-align: left;
+  vertical-align: middle;
+}
+.accounts thead th {
+  padding-block: 0;
+  height: 42px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--s-dim);
+  border-block: 1px solid var(--s-edge);
+  background: var(--s-bg);
+  white-space: nowrap;
+}
+.flush thead th {
+  border-top: 0;
+}
+.accounts thead button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 42px;
+}
+.accounts thead button:hover,
+.accounts [aria-sort="ascending"] button,
+.accounts [aria-sort="descending"] button {
+  color: var(--s-ink);
+}
+.accounts tbody tr {
+  cursor: pointer;
+  height: 46px;
+}
+.accounts tbody tr + tr {
+  border-top: 1px solid var(--s-edge);
+}
+.accounts tbody tr:hover {
+  background: var(--s-bg);
+}
+.accounts .right {
+  text-align: right;
+}
+.accounts th:first-child,
+.accounts td:first-child {
+  padding-left: 20px;
+}
+.accounts th:last-child,
+.accounts td:last-child {
+  padding-right: 20px;
+}
+.accounts .open {
+  text-align: left;
+  font-weight: 550;
+}
+@media (max-width: 1023px) {
+  .accounts th:nth-last-child(2),
+  .accounts td:nth-last-child(2) {
+    padding-right: 20px;
+  }
+}
+@media (max-width: 640px) {
+  .accounts th,
+  .accounts td {
+    padding-inline: 6px;
+  }
+  .accounts th:first-child,
+  .accounts td:first-child {
+    padding-left: 16px;
+  }
+  .accounts th:last-child,
+  .accounts td:last-child {
+    padding-right: 16px;
+  }
+}
+
+/* Slider: the native control, so keyboard and screen readers just work. ----- */
+.slider {
+  appearance: none;
+  width: 100%;
+  height: 40px;
+  background: transparent;
+  cursor: ew-resize;
+}
+.slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 9px;
+  background: linear-gradient(var(--brand), var(--brand)) 0 / var(--fill, 0%) 100% no-repeat, var(--track);
+}
+.slider::-moz-range-track {
+  height: 6px;
+  border-radius: 9px;
+  background: var(--track);
+}
+.slider::-moz-range-progress {
+  height: 6px;
+  border-radius: 9px;
+  background: var(--brand);
+}
+.slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  margin-top: -8px;
+  border-radius: 50%;
+  background: var(--s-panel);
+  border: 5px solid var(--brand);
+  box-shadow: var(--s-shadow);
+}
+.slider::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--s-panel);
+  border: 5px solid var(--brand);
+}
+
+/* Bars --------------------------------------------------------------------- */
+.bar {
+  height: 10px;
+  border-radius: 5px;
+  background: var(--track);
+  overflow: hidden;
+}
+.bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+}
+
+/* Details panel ------------------------------------------------------------- */
+.drawer {
+  animation: slide 0.22s cubic-bezier(0.2, 0, 0.1, 1);
+}
+@keyframes slide {
+  from {
+    transform: translateX(32px);
+    opacity: 0;
+  }
+}
+
+.recharts-wrapper :focus,
+.recharts-surface:focus {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+@media (forced-colors: active) {
+  .bar > span {
+    forced-color-adjust: none;
+  }
 }

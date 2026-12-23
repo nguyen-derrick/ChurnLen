@@ -95,7 +95,7 @@ describe("rule engine contract", () => {
     expect(new Set(seen).size).toBe(seen.length);
   });
 
-  it("every rule documents itself, so the Method disclosure is never blank", () => {
+  it("every rule documents itself, so its purpose is never a guess", () => {
     for (const rule of BOOK_RULES) {
       expect(rule.describes.length).toBeGreaterThan(20);
     }
@@ -135,6 +135,14 @@ describe("rule engine contract", () => {
       expect(insight.body).not.toMatch(/\s\./);
       expect(insight.title).not.toMatch(/ {2}/);
     }
+  });
+
+  it("keeps to plain words", () => {
+    const text = [3, 5, 7, 11, 20260707]
+      .flatMap((seed) => run(buildInput(generateBook(seed))))
+      .map((i) => [i.title, i.body, i.recommendation, ...i.evidence.map((e) => e.label)].join(" "))
+      .join(" ");
+    expect(text).not.toMatch(/MRR|QBR|NPS|\bCSM\b|\bbook\b(?! an)|bucket|\u2014/);
   });
 
   it("survives an empty book without throwing", () => {
@@ -219,8 +227,8 @@ describe("dominant-driver", () => {
       ),
     );
     const found = find(input, "dominant-driver");
-    expect(found?.title).toMatch(/Relationship recency/);
-    expect(found?.evidence[0].label).toBe("Relationship recency");
+    expect(found?.title).toMatch(/Account Reviews/);
+    expect(found?.evidence[0].label).toBe("Account Reviews");
     expect(found?.recommendation).toMatch(/cadence/i);
   });
 
@@ -232,7 +240,23 @@ describe("dominant-driver", () => {
     );
     const found = find(input, "dominant-driver");
     expect(found?.severity).toBe("serious");
-    expect(found?.title).toMatch(/Billing health/);
+    expect(found?.title).toMatch(/Payments/);
+  });
+
+  it("measures its share against all five signals, not each account's worst three", () => {
+    const input = buildInput(generateBook());
+    const all = input.scored.flatMap((a) =>
+      Object.entries(a.subscores).map(([f, sub]) => ({
+        f,
+        lost: (100 - sub) * DEFAULT_WEIGHTS[f as keyof Weights],
+      })),
+    );
+    const total = all.reduce((s, x) => s + x.lost, 0);
+    const usage = all.filter((x) => x.f === "usage").reduce((s, x) => s + x.lost, 0);
+    expect(find(input, "dominant-driver")?.evidence[0]).toEqual({
+      label: "Product Use",
+      value: `${((usage / total) * 100).toFixed(0)}% of points lost`,
+    });
   });
 
   it("stays silent on an empty book", () => {
@@ -260,8 +284,8 @@ describe("recoverable-mrr", () => {
     );
     const found = find(input, "recoverable-mrr");
     expect(found?.severity).toBe("info");
-    expect(found?.title).toMatch(/clears the risk threshold on one fix each/);
-    expect(found!.evidence.map((e) => e.label)).toContain("MRR recovered");
+    expect(found?.title).toMatch(/could be saved with one fix per account/);
+    expect(found!.evidence.map((e) => e.label)).toContain("Revenue Recovered");
   });
 
   it("reports multi-problem accounts as unrecoverable from a single fix", () => {
@@ -272,7 +296,7 @@ describe("recoverable-mrr", () => {
     const found = find(input, "recoverable-mrr");
     expect(found?.severity).toBe("serious");
     expect(found?.title).toMatch(/No at-risk account recovers/);
-    expect(found?.recommendation).toMatch(/multi-touch|not saveable/i);
+    expect(found?.recommendation).toMatch(/two or three steps/i);
   });
 
   it("the recovered and remaining MRR add up to the at-risk total", () => {
@@ -280,8 +304,8 @@ describe("recoverable-mrr", () => {
     const found = find(input, "recoverable-mrr");
     if (!found || found.severity === "serious") return;
 
-    const recovered = found.evidence.find((e) => e.label === "MRR recovered");
-    const remaining = found.evidence.find((e) => e.label === "Still at risk after");
+    const recovered = found.evidence.find((e) => e.label === "Revenue Recovered");
+    const remaining = found.evidence.find((e) => e.label === "Still at Risk After");
     expect(recovered).toBeDefined();
     expect(remaining).toBeDefined();
     // Both are formatted with the same compact currency helper, so parsing is
@@ -309,7 +333,7 @@ describe("watch-list-pressure", () => {
     const found = find(input, "watch-list-pressure");
     if (!found) return; // seed-dependent; the next test pins the behavior
     expect(found.title).toMatch(/within 5 points/);
-    expect(found.evidence.map((e) => e.label)).toContain("Score band");
+    expect(found.evidence.map((e) => e.label)).toContain("Health Score");
   });
 
   it("stays silent when every Watch account is comfortably clear", () => {
@@ -371,6 +395,25 @@ describe("trend-direction", () => {
     const found = find(input, "trend-direction");
     expect(found?.severity).toBe("info");
     expect(found?.title).toMatch(/flat/i);
+  });
+
+  it("reports no trend for imported accounts, which have no history", () => {
+    expect(ids(buildInput([weakAccount({ id: "imported", mrr: 10_000 })]))).not.toContain(
+      "trend-direction",
+    );
+  });
+
+  it("quotes no percentage when the 12 weeks started at zero", () => {
+    const input = buildInput([
+      weakAccount({
+        id: "new-risk",
+        mrr: 10_000,
+        history: [80, 78, 74, 70, 66, 60, 56, 50, 46, 41, 34, 20],
+      }),
+    ]);
+    expect(find(input, "trend-direction")?.title).toBe(
+      "Revenue at risk has grown in 12 weeks",
+    );
   });
 
   it("stays silent when no account has ever been at risk", () => {
@@ -443,7 +486,7 @@ describe("weight-concentration", () => {
     });
     const found = find(input, "weight-concentration");
     expect(found?.severity).toBe("warning");
-    expect(found?.title).toMatch(/Usage alone carries/);
+    expect(found?.title).toMatch(/Product Use alone carries/);
   });
 
   it("fires when a factor is switched off entirely", () => {

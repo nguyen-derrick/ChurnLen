@@ -16,6 +16,7 @@ import { BOOK_RULES } from "./insights/rules";
 import {
   DEFAULT_THRESHOLDS,
   DEFAULT_WEIGHTS,
+  cleanThresholds,
   type Account,
   type ScoredAccount,
   type Thresholds,
@@ -54,26 +55,16 @@ interface Persisted {
 }
 
 export function LensProvider({ children }: { children: ReactNode }) {
-  // Deterministic default book: identical on server and client, so the demo
-  // renders instantly with data and without hydration mismatch.
+  // Same default accounts on server and client, so the page arrives complete.
   const [accounts, setAccounts] = useState<Account[]>(() => generateBook(DEFAULT_SEED));
   const [weights, setWeightsState] = useState<Weights>(DEFAULT_WEIGHTS);
   const [thresholds, setThresholdsState] = useState<Thresholds>(DEFAULT_THRESHOLDS);
   const [source, setSource] = useState<Source>({ kind: "seed", seed: DEFAULT_SEED });
   const [hydrated, setHydrated] = useState(false);
   /**
-   * Whether this session may write to localStorage.
-   *
-   * It starts false and is turned on by the first deliberate change, which
-   * gives two things the previous version did not have:
-   *
-   *  1. A visitor who only reads the demo leaves nothing behind at all. The
-   *     footer says data is stored only in this browser; now there is nothing
-   *     stored until they actually change something.
-   *  2. "Clear stored data" genuinely clears. It used to remove the key and
-   *     then reset four pieces of state, and those resets re-ran the effect
-   *     below, which wrote the key straight back in the same tick. The button
-   *     looked like it worked and did not.
+   * Whether this session may write to localStorage. It starts false and turns
+   * on with the first deliberate change, so a visitor who only looks leaves
+   * nothing behind, and "Clear Saved Data" really clears.
    */
   const [persist, setPersist] = useState(false);
 
@@ -86,7 +77,7 @@ export function LensProvider({ children }: { children: ReactNode }) {
         // already holds data stays opted in, so later edits are kept.
         setPersist(true);
         if (saved.weights) setWeightsState({ ...DEFAULT_WEIGHTS, ...saved.weights });
-        if (saved.thresholds) setThresholdsState({ ...DEFAULT_THRESHOLDS, ...saved.thresholds });
+        if (saved.thresholds) setThresholdsState(cleanThresholds({ ...DEFAULT_THRESHOLDS, ...saved.thresholds }));
         if (saved.source?.kind === "csv" && saved.csvAccounts?.length) {
           setAccounts(saved.csvAccounts);
           setSource(saved.source);
@@ -136,7 +127,7 @@ export function LensProvider({ children }: { children: ReactNode }) {
 
   const setThresholds = useCallback((t: Thresholds) => {
     setPersist(true);
-    setThresholdsState(t);
+    setThresholdsState(cleanThresholds(t));
   }, []);
 
   const regenerate = useCallback(() => {
