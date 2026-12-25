@@ -92,7 +92,7 @@ export function SaveFirst() {
                       <span className="cap">No history in this file</span>
                     )}
                   </div>
-                  <div style={{ gridArea: "chg" }} className="max-[999px]:text-right">
+                  <div style={{ gridArea: "chg" }} className="max-[1139px]:text-right">
                     {delta ? (
                       <>
                         <Change pct={delta.pct} className="text-[17px]" />

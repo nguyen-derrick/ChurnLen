@@ -3,6 +3,10 @@
 Customer health dashboard that finds the accounts most likely to leave, explains
 why and suggests the next step. By [Derrick Nguyen](https://derricknguyen.vercel.app/).
 
+**[Open the live tool](https://churnlens-dn.vercel.app)**
+
+![ChurnLens overview: $87.2k of monthly revenue at risk, and the three accounts to save first, each with a health score, 12-week line, main reason and next step](docs/images/overview.png)
+
 It opens on **Save These First**: the at-risk accounts with the most monthly
 revenue, each with a health score, a 12-week line, the main reason and what to
 do next. The app starts with 380 made-up sample accounts.
@@ -18,6 +22,8 @@ do next. The app starts with 380 made-up sample accounts.
 - **Scoring**: sliders for how much each signal counts and where at risk begins.
   Every account is scored again as they move.
 - **Import Accounts**: upload a Salesforce report export or another CSV file
+
+![Map of 380 accounts by health score and monthly revenue, with three large at-risk accounts named, next to the top reasons for lost health points, led by low product use](docs/images/account-map.png)
 
 ## How the Score Works
 
@@ -39,8 +45,15 @@ and the notes come from written rules in [lib/score.ts](lib/score.ts) and
 [lib/insights/rules.ts](lib/insights/rules.ts), so the same accounts always give
 the same advice.
 
+<img src="docs/images/account.png" width="480" alt="Breakdown for one account, Halcyon Legal: health 36, down from 44 in 12 weeks, the next step, and the points lost to low product use, no recent review and a poor survey score">
+
 The weights are a starting point based on judgment. With a record of which
 customers really left, they could be set from that evidence instead.
+
+Below, payments count for more than the default and product use for less, which
+changes the three accounts to save first.
+
+![Scoring page with payments raised to 42% of the score and product use lowered to 17%, and the result: $77.0k a month at risk, 33 accounts at risk, 110 to watch and 237 healthy](docs/images/scoring.png)
 
 ### Checked in Python
 

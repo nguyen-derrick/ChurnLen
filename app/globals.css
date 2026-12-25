@@ -234,14 +234,14 @@ main p {
     height: 40px;
   }
 }
-@media (min-width: 641px) and (max-width: 999px) {
+@media (min-width: 641px) and (max-width: 1139px) {
   .save-row {
     grid-template-columns: 56px 1fr 1fr auto;
     grid-template-areas: "ring acct line chg" ". why next go";
     column-gap: 20px;
   }
 }
-@media (min-width: 1000px) {
+@media (min-width: 1140px) {
   .save-head,
   .save-row {
     grid-template-columns: 56px 148px minmax(150px, 1fr) 86px minmax(170px, 1.05fr) minmax(190px, 1.2fr) auto;
